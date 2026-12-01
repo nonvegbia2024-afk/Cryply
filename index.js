@@ -11,7 +11,14 @@
  * `bash start.sh` ends up here too — both entry points behave the same.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, statSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -73,6 +80,47 @@ if (!existsSync("node_modules")) {
     "--no-audit",
     "--no-fund",
   ]);
+}
+
+// Panels are usually configured by copying .env.example, which points at the
+// Docker volume /app/data. On a panel that path does not exist and /app is not
+// writable, so Prisma dies with:
+//   Creating SQLite database parent directory. Read-only file system (os error 30)
+// Detect it and fall back to the server's own directory instead of failing.
+// Minimal .env reader so the check works even before dependencies exist.
+// Values already present in the environment (panel Variables) win, like dotenv.
+for (const line of readFileSync(path.join(root, ".env"), "utf8").split(/\r?\n/)) {
+  const match = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+  if (!match || process.env[match[1]] !== undefined) continue;
+  let value = match[2].trim();
+  if (!/^['"`]/.test(value)) value = value.split(" #")[0].trim();
+  value = value.replace(/^(['"`])(.*)\1$/, "$2");
+  process.env[match[1]] = value;
+}
+
+const databaseUrl = process.env.DATABASE_URL ?? "";
+if (databaseUrl.startsWith("file:")) {
+  const dbPath = databaseUrl.slice("file:".length).split("?")[0];
+  const absolute = path.isAbsolute(dbPath) ? dbPath : path.resolve(root, dbPath);
+  let directory = path.dirname(absolute);
+  while (!existsSync(directory) && directory !== path.dirname(directory)) {
+    directory = path.dirname(directory);
+  }
+  let writable = true;
+  try {
+    accessSync(directory, constants.W_OK);
+  } catch {
+    writable = false;
+  }
+  if (!writable) {
+    const fallback = path.join(root, "cryply.db");
+    log(
+      `DATABASE_URL is ${databaseUrl}, but ${directory} is not writable here (that is the Docker path).`,
+    );
+    log(`Falling back to file:${fallback} for this run.`);
+    log(`Make it permanent: set DATABASE_URL=file:${fallback} in .env`);
+    process.env.DATABASE_URL = `file:${fallback}`;
+  }
 }
 
 if (!existsSync(path.join("node_modules", ".prisma", "client"))) {

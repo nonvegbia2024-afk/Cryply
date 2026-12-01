@@ -129,6 +129,13 @@ rebuilds when sources change, registers the slash commands, then spawns the comp
 in the foreground and forwards stop signals to it. It refuses to start with a one-line
 explanation when Node is older than 20, `package.json` is missing, or `.env` is absent.
 
+| Symptom | Cause and fix |
+|---|---|
+| `Creating SQLite database parent directory. Read-only file system (os error 30)` | `DATABASE_URL` still holds the Docker path `/app/data`. The launcher detects this, warns, and uses `file:/home/container/cryply.db` for the run — make it permanent by editing `.env`. |
+| `ERR_MODULE_NOT_FOUND … /src/database/client.js` | The startup file is a `.ts` file being run by `ts-node`. Point the panel at `index.js`. |
+| `SyntaxError: Unexpected token ':'` | Plain `node` executing TypeScript. Same fix: startup file `index.js`. |
+| `npm warn install-scripts … node-gyp rebuild` | Harmless: `utf-8-validate` is an optional native module with a pure-JS fallback. |
+
 Requirements: **Node 20 or newer** and roughly 1 GB of memory. Panels typically expose
 only the allocated port, so leave the Alchemy webhook unset — the built-in deposit
 poller covers every chain without it.
