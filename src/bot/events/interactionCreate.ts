@@ -4,6 +4,7 @@ import {
   MessageFlags,
   ChatInputCommandInteraction,
   type ButtonInteraction,
+  type StringSelectMenuInteraction,
 } from "discord.js";
 import { commands } from "../client.js";
 import {
@@ -20,9 +21,14 @@ import {
   leaderboardCard,
   pricesCard,
   walletsCard,
+  helpCategoryCard,
   warnCard,
 } from "../components/cards.js";
 import { v2Edit, v2Ephemeral } from "../components/ui.js";
+import { helpCategoryMenu } from "../components/buttons.js";
+import { availableCategories, helpCategory } from "../help-content.js";
+import { isOwner } from "../../utils/owners.js";
+import { buildDepositView } from "../commands/deposit.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
@@ -43,6 +49,8 @@ export function registerInteractionHandler(client: Client): void {
       await handleCommand(interaction);
     } else if (interaction.isButton()) {
       await handleButton(interaction);
+    } else if (interaction.isStringSelectMenu()) {
+      await handleSelectMenu(interaction);
     }
   });
 }
@@ -327,4 +335,57 @@ async function btnHelp(interaction: ButtonInteraction): Promise<void> {
         .setFooter(BRAND.name),
     ),
   );
+}
+
+async function handleSelectMenu(
+  interaction: StringSelectMenuInteraction,
+): Promise<void> {
+  const id = interaction.customId;
+
+  try {
+    if (id === "help:category") {
+      const owner = isOwner(interaction.user.id);
+      const category = helpCategory(interaction.values[0], owner);
+      if (category.ownerOnly && !owner) {
+        await interaction.reply(
+          v2Ephemeral(errorCard("This category is owner only.")),
+        );
+        return;
+      }
+
+      const card = helpCategoryCard({
+        category,
+        chains: CHAIN_IDS.map((chainId) => {
+          const chain = getChain(chainId);
+          return { name: chain.name, nativeToken: chain.nativeToken };
+        }),
+      });
+
+      await interaction.update(
+        v2Edit(card, helpCategoryMenu(availableCategories(owner), category.id)),
+      );
+      return;
+    }
+
+    if (id === "deposit:chain") {
+      const network = await userRepo.getUserNetwork(interaction.user.id);
+      const isTestnet = network === "testnet";
+      const view = await buildDepositView(
+        interaction.user.id,
+        isTestnet,
+        interaction.values[0],
+      );
+      await interaction.update(v2Edit(view.card, view.menu));
+      return;
+    }
+
+    await interaction.reply(v2Ephemeral(errorCard("Unknown menu.")));
+  } catch (err) {
+    logger.error({ err, customId: id }, "Select menu failed");
+    if (!interaction.replied && !interaction.deferred) {
+      await interaction
+        .reply(v2Ephemeral(errorCard("Something went wrong. Try again.")))
+        .catch(() => {});
+    }
+  }
 }

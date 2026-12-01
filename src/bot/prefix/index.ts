@@ -12,6 +12,7 @@ import * as txRepo from "../../database/repositories/transaction.repo.js";
 import * as airdropRepo from "../../database/repositories/airdrop.repo.js";
 import * as configRepo from "../../database/repositories/config.repo.js";
 import { handleAdminCommand } from "./admin.js";
+import { handleOwnerCommand, handleOwnerHelp } from "./owner.js";
 import {
   getOrCreateWallet,
   getAllWallets,
@@ -322,6 +323,11 @@ export async function handlePrefixCommand(message: Message): Promise<void> {
       return handleStats(message);
     case "invite":
       return handleInvite(message);
+    // owner only — checked inside
+    case "owner":
+      return handleOwnerCommand(message, args);
+    case "ownerhelp":
+      return handleOwnerHelp(message);
     // admin
     case "admin":
       return handleAdminCommand(message, args);

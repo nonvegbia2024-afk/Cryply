@@ -39,13 +39,25 @@ export function utxoNetwork(
   }
 }
 
+/**
+ * ethers returns private keys as `0x…`; `Buffer.from(hex, "hex")` stops at the
+ * `x` and yields an empty buffer, so normalise before handing keys to bitcoinjs.
+ */
+function keyBytes(privateKeyHex: string): Buffer {
+  const clean = privateKeyHex.trim().replace(/^0x/i, "");
+  if (!/^[0-9a-fA-F]{64}$/.test(clean)) {
+    throw new Error("Invalid private key: expected 32 bytes of hex");
+  }
+  return Buffer.from(clean, "hex");
+}
+
 /** Native segwit (bech32) address for a secp256k1 private key. */
 export function deriveUtxoWallet(
   chainId: string,
   privateKeyHex: string,
   isTestnet: boolean,
 ): string {
-  const signer = ECPair.fromPrivateKey(Buffer.from(privateKeyHex, "hex"), {
+  const signer = ECPair.fromPrivateKey(keyBytes(privateKeyHex), {
     network: utxoNetwork(chainId, isTestnet),
   });
   const payment = bitcoin.payments.p2wpkh({
@@ -230,9 +242,7 @@ export async function sendUtxo(params: {
     throw new Error("Invalid destination address");
   }
 
-  const signer = ECPair.fromPrivateKey(Buffer.from(privateKeyHex, "hex"), {
-    network,
-  });
+  const signer = ECPair.fromPrivateKey(keyBytes(privateKeyHex), { network });
   const payment = bitcoin.payments.p2wpkh({
     pubkey: Buffer.from(signer.publicKey),
     network,

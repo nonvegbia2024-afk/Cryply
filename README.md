@@ -10,40 +10,56 @@ The entire in-Discord UI is built with **Components V2** — containers, accent 
 
 ## Features
 
-| Feature | Slash | Prefix | Description |
-|---------|-------|--------|-------------|
-| Tip | `/tip` | `$tip` | Instant off-chain tips between users |
-| Rain | `/rain` | `$rain` | Distribute tokens to active members |
-| Airdrop | `/airdrop` | `$airdrop` | First-come-first-served claim drops |
-| Wallet | `/wallet` | `$wallet` | View, deposit, and withdraw |
-| Balance | `/balance` | `$balance` | On-chain + internal balances |
-| History | `/history` | — | Transaction history with filters |
-| Leaderboard | `/leaderboard` | `$leaderboard` | Top tippers |
-| Price | `/price` | `$price` | Live token prices with 24h change |
-| Prices | `/prices` | `$prices` | Market overview for the majors |
-| Convert | `/convert` | `$convert` | Coin ⇄ coin and coin ⇄ USD quotes |
-| Gas | `/gas` | `$gas` | Transfer cost on every supported chain |
-| Stats | `/stats` | `$stats` | Users, wallets, volume, uptime |
-| Invite | `/invite` | `$invite` | Add Cryply to another server |
-| Network | `/network` | `$network` | Toggle mainnet / testnet |
-| Help | `/help` | `$help` | Command reference |
-| Overview | — | `$cryply` | Bot stats and quick-action buttons |
+| Feature     | Slash          | Prefix         | Description                            |
+| ----------- | -------------- | -------------- | -------------------------------------- |
+| Tip         | `/tip`         | `$tip`         | Instant off-chain tips between users   |
+| Rain        | `/rain`        | `$rain`        | Distribute tokens to active members    |
+| Airdrop     | `/airdrop`     | `$airdrop`     | First-come-first-served claim drops    |
+| Wallet      | `/wallet`      | `$wallet`      | View your wallets on every chain       |
+| Deposit     | `/deposit`     | `$deposit`     | Deposit address with a chain picker    |
+| Balance     | `/balance`     | `$balance`     | On-chain + internal balances           |
+| History     | `/history`     | —              | Transaction history with filters       |
+| Leaderboard | `/leaderboard` | `$leaderboard` | Top tippers                            |
+| Price       | `/price`       | `$price`       | Live token prices with 24h change      |
+| Prices      | `/prices`      | `$prices`      | Market overview for the majors         |
+| Convert     | `/convert`     | `$convert`     | Coin ⇄ coin and coin ⇄ USD quotes      |
+| Gas         | `/gas`         | `$gas`         | Transfer cost on every supported chain |
+| Stats       | `/stats`       | `$stats`       | Users, wallets, volume, uptime         |
+| Invite      | `/invite`      | `$invite`      | Add Cryply to another server           |
+| Network     | `/network`     | `$network`     | Toggle mainnet / testnet               |
+| Withdraw    | `/withdraw`    | `$withdraw`    | Send funds to an external address      |
+| Help        | `/help`        | `$help`        | Browsable help, category dropdown      |
+| Overview    | —              | `$cryply`      | Bot stats and quick-action buttons     |
+
+### Owner commands
+
+Hidden from `/help`, the command picker, and the category dropdown. They only work
+for Discord IDs listed in `OWNER_IDS` — everyone else gets a permission error.
+
+| Command            | Slash                        | Prefix                                            |
+| ------------------ | ---------------------------- | ------------------------------------------------- |
+| Owner help         | `/owner help`                | `$ownerhelp`                                      |
+| Bot stats          | `/owner stats`               | `$owner stats`                                    |
+| Ban / unban a user | `/owner ban`, `/owner unban` | `$owner ban @user [reason]`, `$owner unban @user` |
+| Look up balances   | `/owner balanceof`           | `$owner balanceof @user [chain]`                  |
+| DM everyone        | `/owner broadcast`           | `$owner broadcast <message>`                      |
+| Set log channel    | `/owner logchannel`          | `$owner logchannel #channel` / `off`              |
 
 ## Supported Chains
 
-| Chain | Mainnet | Testnet | Native | Address format |
-|-------|---------|---------|--------|----------------|
-| Bitcoin | Yes | Testnet3 | BTC | Native segwit (`bc1...`) |
-| Litecoin | Yes | — | LTC | Native segwit (`ltc1...`) |
-| Ethereum | Yes | Sepolia | ETH | EVM (`0x...`) |
-| Solana | Yes | Devnet | SOL | Base58 |
-| Tron | Yes | Nile | TRX | Base58 (`T...`) |
-| Polygon | Yes | Amoy | POL | EVM (`0x...`) |
-| Arbitrum | Yes | Sepolia | ETH | EVM (`0x...`) |
-| Optimism | Yes | Sepolia | ETH | EVM (`0x...`) |
-| Base | Yes | Sepolia | ETH | EVM (`0x...`) |
-| zkSync | Yes | Sepolia | ETH | EVM (`0x...`) |
-| Avalanche | Yes | Fuji | AVAX | EVM (`0x...`) |
+| Chain     | Mainnet | Testnet  | Native | Address format            |
+| --------- | ------- | -------- | ------ | ------------------------- |
+| Bitcoin   | Yes     | Testnet3 | BTC    | Native segwit (`bc1...`)  |
+| Litecoin  | Yes     | —        | LTC    | Native segwit (`ltc1...`) |
+| Ethereum  | Yes     | Sepolia  | ETH    | EVM (`0x...`)             |
+| Solana    | Yes     | Devnet   | SOL    | Base58                    |
+| Tron      | Yes     | Nile     | TRX    | Base58 (`T...`)           |
+| Polygon   | Yes     | Amoy     | POL    | EVM (`0x...`)             |
+| Arbitrum  | Yes     | Sepolia  | ETH    | EVM (`0x...`)             |
+| Optimism  | Yes     | Sepolia  | ETH    | EVM (`0x...`)             |
+| Base      | Yes     | Sepolia  | ETH    | EVM (`0x...`)             |
+| zkSync    | Yes     | Sepolia  | ETH    | EVM (`0x...`)             |
+| Avalanche | Yes     | Fuji     | AVAX   | EVM (`0x...`)             |
 
 Stablecoins are supported on every chain that has them: USDC and USDT on Ethereum,
 Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche and Solana (SPL), and USDT on
@@ -51,12 +67,12 @@ Tron (TRC20). See `src/blockchain/tokens.ts` for the full contract registry.
 
 ### How each chain family is read
 
-| Family | Balances | Deposits | Withdrawals |
-|--------|----------|----------|-------------|
-| EVM | Alchemy SDK | Alchemy webhook + `getAssetTransfers` poll | `ethers` + Alchemy RPC |
-| Solana | `@solana/web3.js` | `getSignaturesForAddress` poll (SOL + SPL) | `transferSol` / `transferSplToken` |
-| Bitcoin / Litecoin | Esplora (`mempool.space`, `litecoinspace.org`) | address tx poll, credited after 1 confirmation | PSBT (BIP84 segwit), fee from `fee-estimates` |
-| Tron | TronGrid account API | TronGrid `/v1/accounts/.../transactions` + TRC20 endpoint | TronGrid `createtransaction` / `triggersmartcontract` |
+| Family             | Balances                                       | Deposits                                                  | Withdrawals                                           |
+| ------------------ | ---------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------- |
+| EVM                | Alchemy SDK                                    | Alchemy webhook + `getAssetTransfers` poll                | `ethers` + Alchemy RPC                                |
+| Solana             | `@solana/web3.js`                              | `getSignaturesForAddress` poll (SOL + SPL)                | `transferSol` / `transferSplToken`                    |
+| Bitcoin / Litecoin | Esplora (`mempool.space`, `litecoinspace.org`) | address tx poll, credited after 1 confirmation            | PSBT (BIP84 segwit), fee from `fee-estimates`         |
+| Tron               | TronGrid account API                           | TronGrid `/v1/accounts/.../transactions` + TRC20 endpoint | TronGrid `createtransaction` / `triggersmartcontract` |
 
 No API keys are required for Bitcoin, Litecoin, or Tron: they use the chains' public
 HTTP APIs.
@@ -122,19 +138,19 @@ Requires **discord.js 14.19+** for Components V2 (this repo pins `^14.28.1`).
 
 ## Environment Variables
 
-| Variable | Required | Default | Description |
-|----------|----------|---------|-------------|
-| `DISCORD_TOKEN` | Yes | — | Bot token from Discord Developer Portal |
-| `DISCORD_CLIENT_ID` | Yes | — | Application Client ID |
-| `DISCORD_GUILD_ID` | No | — | Dev mode: restrict commands to one guild |
-| `ALCHEMY_API_KEY` | Yes | — | Alchemy API key |
-| `ALCHEMY_WEBHOOK_SIGNING_KEY` | No | — | Optional: verify incoming Alchemy webhooks |
-| `TRON_API_KEY` | No | — | Optional TronGrid key for higher rate limits |
-| `ENCRYPTION_SECRET` | Yes | — | 32-byte hex string for AES-256-GCM key encryption |
-| `DATABASE_URL` | No | `file:/app/data/cryply.db` | SQLite or Postgres URL |
-| `API_PORT` | No | `3000` | HTTP server port |
-| `API_HOST` | No | `0.0.0.0` | HTTP server host |
-| `DEFAULT_NETWORK` | No | `mainnet` | Default network for new users |
+| Variable                      | Required | Default                    | Description                                       |
+| ----------------------------- | -------- | -------------------------- | ------------------------------------------------- |
+| `DISCORD_TOKEN`               | Yes      | —                          | Bot token from Discord Developer Portal           |
+| `DISCORD_CLIENT_ID`           | Yes      | —                          | Application Client ID                             |
+| `DISCORD_GUILD_ID`            | No       | —                          | Dev mode: restrict commands to one guild          |
+| `ALCHEMY_API_KEY`             | Yes      | —                          | Alchemy API key                                   |
+| `ALCHEMY_WEBHOOK_SIGNING_KEY` | No       | —                          | Optional: verify incoming Alchemy webhooks        |
+| `TRON_API_KEY`                | No       | —                          | Optional TronGrid key for higher rate limits      |
+| `ENCRYPTION_SECRET`           | Yes      | —                          | 32-byte hex string for AES-256-GCM key encryption |
+| `DATABASE_URL`                | No       | `file:/app/data/cryply.db` | SQLite or Postgres URL                            |
+| `API_PORT`                    | No       | `3000`                     | HTTP server port                                  |
+| `API_HOST`                    | No       | `0.0.0.0`                  | HTTP server host                                  |
+| `DEFAULT_NETWORK`             | No       | `mainnet`                  | Default network for new users                     |
 
 > Database rename note: the SQLite file is now `cryply.db`. The bot migrates itself — on
 > startup `prepareDatabaseUrl()` rewrites a `DATABASE_URL` that still points at
@@ -191,10 +207,10 @@ npm start
 
 ## API
 
-| Method | Path | Auth | Description |
-|--------|------|------|-------------|
-| `GET` | `/health` | None | Liveness check |
-| `GET` | `/stats` | None | User, wallet, transaction counts |
+| Method | Path                | Auth        | Description                           |
+| ------ | ------------------- | ----------- | ------------------------------------- |
+| `GET`  | `/health`           | None        | Liveness check                        |
+| `GET`  | `/stats`            | None        | User, wallet, transaction counts      |
 | `POST` | `/webhooks/alchemy` | HMAC-SHA256 | Real-time deposit events from Alchemy |
 
 ## Security

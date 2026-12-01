@@ -72,11 +72,13 @@ export async function getUserBalance(
     select: { amount: true },
   });
 
-  const totalReceived = receivedTxns.reduce(
+  // Explicit bigint annotations keep the subtraction bigint even when the
+  // Prisma client ships untyped (codespaces without `prisma generate`).
+  const totalReceived: bigint = receivedTxns.reduce(
     (sum: bigint, t: { amount: string }) => sum + BigInt(t.amount),
     0n,
   );
-  const totalSent = sentTxns.reduce(
+  const totalSent: bigint = sentTxns.reduce(
     (sum: bigint, t: { amount: string }) => sum + BigInt(t.amount),
     0n,
   );
@@ -115,7 +117,7 @@ export async function getLeaderboard(
       select: { amount: true },
     });
 
-    const totalAmount = txns.reduce(
+    const totalAmount: bigint = txns.reduce(
       (sum: bigint, t: { amount: string }) => sum + BigInt(t.amount),
       0n,
     );

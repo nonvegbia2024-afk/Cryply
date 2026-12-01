@@ -4,6 +4,7 @@ import {
   getExplorerTxUrl,
 } from "../../blockchain/chains.js";
 import { BRAND, COLORS } from "../../utils/constants.js";
+import type { HelpCategory } from "../help-content.js";
 import { formatTokenAmount, truncateAddress } from "../../utils/format.js";
 import { Card, networkLabel, progressBar } from "./ui.js";
 
@@ -514,10 +515,12 @@ export function helpCard(params: {
     )
     .addFields(
       { label: "Tipping", value: "`/tip` `/rain` `/airdrop`" },
-      { label: "Wallet", value: "`/wallet` `/balance`" },
-      { label: "Info", value: "`/history` `/leaderboard` `/price` `/prices`" },
-      { label: "Tools", value: "`/convert` `/gas` `/stats` `/invite`" },
-      { label: "Settings", value: "`/network` `/help`" },
+      { label: "Wallet", value: "`/deposit` `/withdraw` `/wallet` `/balance`" },
+      {
+        label: "Info",
+        value: "`/history` `/leaderboard` `/price` `/prices` `/stats`",
+      },
+      { label: "Tools", value: "`/convert` `/gas` `/invite` `/help`" },
       {
         label: "Prefix commands",
         value: `Everything above also works with \`${params.prefix}\` instead of \`/\``,
@@ -530,6 +533,28 @@ export function helpCard(params: {
       },
     )
     .setFooter(`${BRAND.name} | ${BRAND.tagline}`);
+}
+
+/** Help page rendered from a dropdown category. */
+export function helpCategoryCard(params: {
+  category: HelpCategory;
+  chains: Array<{ name: string; nativeToken: string }>;
+}): Card {
+  const card = brandCard()
+    .setTitle(params.category.title)
+    .setDescription(params.category.description)
+    .addFields(...params.category.fields);
+
+  if (params.category.id === "overview") {
+    card.addFields({
+      label: "Supported chains",
+      value: params.chains
+        .map((chain) => `${chain.name} (${chain.nativeToken})`)
+        .join("  |  "),
+    });
+  }
+
+  return card.setFooter(`${BRAND.name} | ${BRAND.tagline}`);
 }
 
 export function statsCard(params: {

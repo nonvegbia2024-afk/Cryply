@@ -1,38 +1,14 @@
 import {
-  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { commandHelpCard, helpCard } from "../components/cards.js";
+import { commandHelpCard, helpCategoryCard } from "../components/cards.js";
+import { helpCategoryMenu } from "../components/buttons.js";
 import { v2Ephemeral } from "../components/ui.js";
-import { PREFIX } from "../../utils/constants.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
+import { availableCategories, helpCategory } from "../help-content.js";
+import { isOwner } from "../../utils/owners.js";
 import type { BotCommand } from "../client.js";
-
-const data = new SlashCommandBuilder()
-  .setName("help")
-  .setDescription("Learn how to use Cryply")
-  .addStringOption((opt) =>
-    opt
-      .setName("command")
-      .setDescription("Get help for a specific command")
-      .addChoices(
-        { name: "wallet", value: "wallet" },
-        { name: "tip", value: "tip" },
-        { name: "rain", value: "rain" },
-        { name: "airdrop", value: "airdrop" },
-        { name: "balance", value: "balance" },
-        { name: "history", value: "history" },
-        { name: "leaderboard", value: "leaderboard" },
-        { name: "price", value: "price" },
-        { name: "prices", value: "prices" },
-        { name: "convert", value: "convert" },
-        { name: "gas", value: "gas" },
-        { name: "stats", value: "stats" },
-        { name: "invite", value: "invite" },
-        { name: "network", value: "network" },
-      ),
-  );
 
 const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   wallet: {
@@ -60,6 +36,16 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
     usage: "/balance [chain]",
     description:
       "Check your balances. Shows on-chain and internal (from tips) balances. Specify a chain for detail.",
+  },
+  deposit: {
+    usage: "/deposit [chain]",
+    description:
+      "Show your deposit address for a chain, with a picker to switch chains.",
+  },
+  withdraw: {
+    usage: "/withdraw <chain> <address> <amount> <token>",
+    description:
+      "Send funds from your Cryply balance to an external wallet address.",
   },
   history: {
     usage: "/history [type] [page]",
@@ -103,12 +89,29 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
     description:
       "Switch between mainnet and testnet. Use testnet to try things out risk-free.",
   },
+  owner: {
+    usage: "/owner help | /owner stats | /owner ban | /owner broadcast",
+    description: "Owner-only tools. Only IDs listed in OWNER_IDS can use them.",
+  },
 };
+
+const data = new SlashCommandBuilder()
+  .setName("help")
+  .setDescription("Browse Cryply commands by category")
+  .addStringOption((opt) =>
+    opt
+      .setName("command")
+      .setDescription("Get help for a specific command")
+      .addChoices(
+        ...Object.keys(COMMAND_HELP).map((name) => ({ name, value: name })),
+      ),
+  );
 
 async function execute(
   interaction: ChatInputCommandInteraction,
 ): Promise<void> {
   const specificCmd = interaction.options.getString("command");
+  const owner = isOwner(interaction.user.id);
 
   if (specificCmd && COMMAND_HELP[specificCmd]) {
     const help = COMMAND_HELP[specificCmd];
@@ -124,15 +127,31 @@ async function execute(
     return;
   }
 
+  if (specificCmd === "owner" && !owner) {
+    await interaction.reply(
+      v2Ephemeral(
+        commandHelpCard({
+          name: "owner",
+          usage: "/owner help",
+          description:
+            "Owner-only tools. Only IDs listed in OWNER_IDS can use them.",
+        }),
+      ),
+    );
+    return;
+  }
+
+  const category = helpCategory("overview", owner);
   await interaction.reply(
     v2Ephemeral(
-      helpCard({
+      helpCategoryCard({
+        category,
         chains: CHAIN_IDS.map((chainId) => {
           const chain = getChain(chainId);
           return { name: chain.name, nativeToken: chain.nativeToken };
         }),
-        prefix: PREFIX,
       }),
+      helpCategoryMenu(availableCategories(owner), category.id),
     ),
   );
 }
