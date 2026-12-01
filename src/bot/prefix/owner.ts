@@ -248,7 +248,7 @@ async function ownerLogchannel(
   const channel = message.mentions.channels.first() as TextChannel | undefined;
   if (!channel) {
     await message.reply(
-      v2(errorCard("Mention a channel, e.g. `$owner logchannel #logs`.")),
+      v2(errorCard("Mention a channel, e.g. `owner logchannel #logs`.")),
     );
     return;
   }

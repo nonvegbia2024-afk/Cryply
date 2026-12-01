@@ -31,6 +31,12 @@ The entire in-Discord UI is built with **Components V2** — containers, accent 
 | Help        | `/help`        | `$help`        | Browsable help, category dropdown      |
 | Overview    | —              | `$cryply`      | Bot stats and quick-action buttons     |
 
+### Logging
+
+Set `LOG_CHANNEL` to a Discord channel ID and the bot posts startup, server joins and
+leaves, command errors, crashes, deposits, withdrawals and security events to that one
+channel. Leave it empty to log to the console only.
+
 ### Owner commands
 
 Hidden from `/help`, the command picker, and the category dropdown. They only work

@@ -113,20 +113,20 @@ function ownerHelpCard() {
       "Restricted to IDs listed in `OWNER_IDS`. These commands are hidden from other members.",
     )
     .addFields(
-      { label: "Help", value: "`/owner help` or `$ownerhelp`" },
+      { label: "Help", value: "`owner help` or `ownerhelp`" },
       {
         label: "Stats",
-        value: "`/owner stats` — users, wallets, transactions, guilds, uptime",
+        value: "`owner stats` — users, wallets, transactions, guilds, uptime",
       },
       {
         label: "Ban / unban",
-        value: "`/owner ban user reason:` / `/owner unban user:`",
+        value: "`owner ban user reason:` / `owner unban user:`",
       },
-      { label: "Balance lookup", value: "`/owner balanceof user: [chain:]`" },
-      { label: "Broadcast", value: "`/owner broadcast message:`" },
+      { label: "Balance lookup", value: "`owner balanceof user: [chain:]`" },
+      { label: "Broadcast", value: "`owner broadcast message:`" },
       {
         label: "Log channel",
-        value: "`/owner logchannel channel:` or `off:true`",
+        value: "`owner logchannel channel:` or `off:true`",
       },
       {
         label: "Prefix",

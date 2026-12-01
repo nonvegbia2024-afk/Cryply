@@ -25,10 +25,10 @@ import {
   warnCard,
 } from "../components/cards.js";
 import { v2Edit, v2Ephemeral } from "../components/ui.js";
-import { helpCategoryMenu } from "../components/buttons.js";
-import { availableCategories, helpCategory } from "../help-content.js";
 import { isOwner } from "../../utils/owners.js";
+import { logError } from "../../utils/log-channel.js";
 import { buildDepositView } from "../commands/deposit.js";
+import { buildHelpView } from "../help-view.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
@@ -45,7 +45,9 @@ const PRICE_SYMBOLS = ["ETH", "SOL", "AVAX", "POL", "ARB", "OP", "USDC", "BTC"];
 
 export function registerInteractionHandler(client: Client): void {
   client.on("interactionCreate", async (interaction: Interaction) => {
-    if (interaction.isChatInputCommand()) {
+    if (interaction.isAutocomplete()) {
+      await handleAutocomplete(interaction);
+    } else if (interaction.isChatInputCommand()) {
       await handleCommand(interaction);
     } else if (interaction.isButton()) {
       await handleButton(interaction);
@@ -82,6 +84,12 @@ async function handleCommand(
       { err, command: interaction.commandName, user: interaction.user.id },
       "Command execution failed",
     );
+    logError(`Command failed: ${interaction.commandName}`, err, {
+      User: `${interaction.user.tag} (${interaction.user.id})`,
+      Guild: interaction.guild
+        ? `${interaction.guild.name} (${interaction.guild.id})`
+        : "DM",
+    });
     const card = errorCard("Something went wrong. Please try again.");
     if (interaction.replied || interaction.deferred) {
       await interaction.followUp(v2Ephemeral(card));
@@ -337,6 +345,24 @@ async function btnHelp(interaction: ButtonInteraction): Promise<void> {
   );
 }
 
+async function handleAutocomplete(
+  interaction: import("discord.js").AutocompleteInteraction,
+): Promise<void> {
+  const command = commands.get(interaction.commandName);
+  if (!command?.autocomplete) {
+    // Discord expects a response within 3s or the picker shows an error.
+    await interaction.respond([]).catch(() => {});
+    return;
+  }
+
+  try {
+    await command.autocomplete(interaction);
+  } catch (err) {
+    logger.warn({ err }, "Autocomplete failed");
+    await interaction.respond([]).catch(() => {});
+  }
+}
+
 async function handleSelectMenu(
   interaction: StringSelectMenuInteraction,
 ): Promise<void> {
@@ -345,25 +371,16 @@ async function handleSelectMenu(
   try {
     if (id === "help:category") {
       const owner = isOwner(interaction.user.id);
-      const category = helpCategory(interaction.values[0], owner);
-      if (category.ownerOnly && !owner) {
-        await interaction.reply(
-          v2Ephemeral(errorCard("This category is owner only.")),
-        );
-        return;
-      }
+      const view = buildHelpView(owner, interaction.values[0]);
+      await interaction.update(v2Edit(view.card, ...view.rows));
+      return;
+    }
 
-      const card = helpCategoryCard({
-        category,
-        chains: CHAIN_IDS.map((chainId) => {
-          const chain = getChain(chainId);
-          return { name: chain.name, nativeToken: chain.nativeToken };
-        }),
-      });
-
-      await interaction.update(
-        v2Edit(card, helpCategoryMenu(availableCategories(owner), category.id)),
-      );
+    if (id.startsWith("help:command:")) {
+      const owner = isOwner(interaction.user.id);
+      const categoryId = id.split(":")[2] ?? "overview";
+      const view = buildHelpView(owner, categoryId, interaction.values[0]);
+      await interaction.update(v2Edit(view.card, ...view.rows));
       return;
     }
 

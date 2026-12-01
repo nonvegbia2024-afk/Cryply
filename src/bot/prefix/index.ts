@@ -5,7 +5,11 @@ import {
   type GuildMember,
   type ButtonInteraction,
 } from "discord.js";
-import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
+import {
+  CHAIN_IDS,
+  getChain,
+  resolveChainId,
+} from "../../blockchain/chains.js";
 import { findToken } from "../../blockchain/tokens.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
@@ -13,6 +17,8 @@ import * as airdropRepo from "../../database/repositories/airdrop.repo.js";
 import * as configRepo from "../../database/repositories/config.repo.js";
 import { handleAdminCommand } from "./admin.js";
 import { handleOwnerCommand, handleOwnerHelp } from "./owner.js";
+import { buildHelpText } from "../help-view.js";
+import { isOwner } from "../../utils/owners.js";
 import {
   getOrCreateWallet,
   getAllWallets,
@@ -62,7 +68,7 @@ import {
   convertCard,
   errorCard,
   gasCard,
-  helpCard,
+  helpOverviewCard,
   inviteCard,
   leaderboardCard,
   networkCard,
@@ -95,85 +101,84 @@ import { BRAND, COLORS, PREFIX, LIMITS } from "../../utils/constants.js";
 
 const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   tip: {
-    usage: `${PREFIX}tip @user <amount> <token> [chain]`,
+    usage: `tip @user <amount> <token> [chain]`,
     description:
-      "Send an instant off-chain tip. Example: `$tip @alice 0.01 ETH ethereum`",
+      "Send an instant off-chain tip. Example: `tip @alice 0.01 ETH ethereum`",
   },
   rain: {
-    usage: `${PREFIX}rain <amount> <token> [chain]`,
+    usage: `rain <amount> <token> [chain]`,
     description: "Split tokens evenly across active server members.",
   },
   airdrop: {
-    usage: `${PREFIX}airdrop <amount> <token> <slots> [chain]`,
+    usage: `airdrop <amount> <token> <slots> [chain]`,
     description:
-      "Drop tokens for the first N people to claim. Example: `$airdrop 1 ETH 10`",
+      "Drop tokens for the first N people to claim. Example: `airdrop 1 ETH 10`",
   },
   balance: {
-    usage: `${PREFIX}balance [chain]`,
+    usage: `balance [chain]`,
     description: "Check your balance. Add a chain name for on-chain detail.",
   },
   wallet: {
-    usage: `${PREFIX}wallet [deposit <chain> | withdraw <chain> <address> <amount> <token>]`,
+    usage: `wallet [deposit <chain> | withdraw <chain> <address> <amount> <token>]`,
     description: "View wallets, get a deposit address, or withdraw funds.",
   },
   deposit: {
-    usage: `${PREFIX}deposit <chain>`,
+    usage: `deposit <chain>`,
     description: "Get your deposit address for a chain.",
   },
   withdraw: {
-    usage: `${PREFIX}withdraw <chain> <address> <amount> <token>`,
+    usage: `withdraw <chain> <address> <amount> <token>`,
     description: "Withdraw tokens to an external wallet address.",
   },
   network: {
-    usage: `${PREFIX}network [mainnet|testnet]`,
+    usage: `network [mainnet|testnet]`,
     description: "View or switch your active network.",
   },
   price: {
-    usage: `${PREFIX}price <token>`,
+    usage: `price <token>`,
     description: "Get the current USD price and 24h change for a token.",
   },
   leaderboard: {
-    usage: `${PREFIX}leaderboard [token] [tips]`,
+    usage: `leaderboard [token] [tips]`,
     description:
       "Top tippers sorted by USD sent. Filter by token (e.g. `eth`) or switch to count mode with `tips`.",
   },
   config: {
-    usage: `${PREFIX}config`,
+    usage: `config`,
     description: "View your current settings.",
   },
   notifications: {
-    usage: `${PREFIX}notifications [on|off]`,
+    usage: `notifications [on|off]`,
     description:
       "Toggle DM notifications for tips, rain, airdrops, and deposits.",
   },
   privatekey: {
-    usage: `${PREFIX}privatekey <chain>`,
+    usage: `privatekey <chain>`,
     description:
       "Export your private key for a chain. DMs only — type CONFIRM when prompted.",
   },
   convert: {
-    usage: `${PREFIX}convert <amount> <from> <to>`,
-    description:
-      "Convert between coins or USD. Example: `$convert 0.5 btc usd`",
+    usage: `convert <amount> <from> <to>`,
+    description: "Convert between coins or USD. Example: `convert 0.5 btc usd`",
   },
   prices: {
-    usage: `${PREFIX}prices [tokens]`,
+    usage: `prices [tokens]`,
     description: "Market overview for BTC, ETH, SOL, LTC, TRX, POL and more.",
   },
   gas: {
-    usage: `${PREFIX}gas`,
+    usage: `gas`,
     description: "Current transfer fee for every supported chain.",
   },
   stats: {
-    usage: `${PREFIX}stats`,
+    usage: `stats`,
     description: "Cryply usage and uptime stats.",
   },
   invite: {
-    usage: `${PREFIX}invite`,
+    usage: `invite`,
     description: "Get the link to add Cryply to another server.",
   },
   cryply: {
-    usage: `${PREFIX}cryply`,
+    usage: `cryply`,
     description: "Bot overview, stats, and quick-action buttons.",
   },
 };
@@ -335,7 +340,7 @@ export async function handlePrefixCommand(message: Message): Promise<void> {
       await message.reply(
         v2(
           errorCard(
-            `Unknown command \`${PREFIX}${cmd}\`. Use \`${PREFIX}help\` for a list of commands.`,
+            `Unknown command "${cmd}". Use the help command for a list of commands.`,
           ),
         ),
       );
@@ -365,12 +370,12 @@ async function handleHelp(message: Message, args: string[]): Promise<void> {
 
   await message.reply(
     v2(
-      helpCard({
+      helpOverviewCard({
+        fields: buildHelpText(isOwner(message.author.id)),
         chains: CHAIN_IDS.map((chainId) => {
           const chain = getChain(chainId);
           return { name: chain.name, nativeToken: chain.nativeToken };
         }),
-        prefix: PREFIX,
       }),
     ),
   );
@@ -406,18 +411,20 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
   }
 
   const tokenSymbol = tokenRaw.toUpperCase();
-  const chainId = chainArg?.toLowerCase() || "ethereum";
+  const requestedChain = chainArg ? resolveChainId(chainArg) : "ethereum";
 
-  if (!CHAIN_IDS.includes(chainId)) {
+  if (!requestedChain) {
     await message.reply(
       v2(
         errorCard(
-          `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+          `Unknown chain "${chainArg}". Valid: ${CHAIN_IDS.join(", ")}`,
         ),
       ),
     );
     return;
   }
+
+  const chainId = requestedChain;
 
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
@@ -534,9 +541,7 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
         .setDescription(
           `<@${message.author.id}> sent you **${formattedPer} ${tokenSymbol}** on **${chain.name}** (${networkName(isTestnet)})`,
         )
-        .setFooter(
-          `Use ${PREFIX}balance to check your balance | ${BRAND.name}`,
-        ),
+        .setFooter(`Use balance to check your balance | ${BRAND.name}`),
     ]).catch(() => {});
   }
 }
@@ -548,13 +553,14 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
 async function handleBalance(message: Message, args: string[]): Promise<void> {
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
-  const specificChain = args[0]?.toLowerCase();
+  const chainInput = args[0];
+  const specificChain = resolveChainId(chainInput) ?? undefined;
 
-  if (specificChain && !CHAIN_IDS.includes(specificChain)) {
+  if (chainInput && !specificChain) {
     await message.reply(
       v2(
         errorCard(
-          `Unknown chain \`${specificChain}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+          `Unknown chain "${chainInput}". Valid: ${CHAIN_IDS.join(", ")}`,
         ),
       ),
     );
@@ -763,8 +769,9 @@ async function handleDepositFlow(
 ): Promise<void> {
   const shouldRedirect = await redirectToDm(message);
 
-  const chainId = args[0]?.toLowerCase();
-  if (!chainId || !CHAIN_IDS.includes(chainId)) {
+  const chainInput = args[0];
+  const chainId = resolveChainId(chainInput);
+  if (!chainId) {
     const errCard = errorCard(
       `Specify a valid chain: ${CHAIN_IDS.join(", ")}\nUsage: \`${COMMAND_HELP.deposit.usage}\``,
     );
@@ -812,7 +819,7 @@ async function handleDepositFlow(
               },
               {
                 label: "Warning",
-                value: `**Never share this with anyone.** Use \`${PREFIX}privatekey ${chainId}\` to export it again.`,
+                value: `**Never share this with anyone.** Use \`privatekey ${chainId}\` to export it again.`,
               },
             )
             .setFooter(`Keep this secret | ${BRAND.name}`),
@@ -846,10 +853,10 @@ async function handleWithdrawFlow(
     return;
   }
 
-  const chainId = chainArg.toLowerCase();
-  if (!CHAIN_IDS.includes(chainId)) {
+  const chainId = resolveChainId(chainArg);
+  if (!chainId) {
     const errCard = errorCard(
-      `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+      `Unknown chain "${chainArg}". Valid: ${CHAIN_IDS.join(", ")}`,
     );
     if (shouldRedirect) {
       await message.author.send(v2(errCard)).catch(() => {});
@@ -1000,18 +1007,20 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
   }
 
   const tokenSymbol = tokenRaw.toUpperCase();
-  const chainId = chainArg?.toLowerCase() || "ethereum";
+  const requestedChain = chainArg ? resolveChainId(chainArg) : "ethereum";
 
-  if (!CHAIN_IDS.includes(chainId)) {
+  if (!requestedChain) {
     await message.reply(
       v2(
         errorCard(
-          `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+          `Unknown chain "${chainArg}". Valid: ${CHAIN_IDS.join(", ")}`,
         ),
       ),
     );
     return;
   }
+
+  const chainId = requestedChain;
 
   const guild = message.guild;
   if (!guild) {
@@ -1108,9 +1117,7 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
           .setDescription(
             `<@${message.author.id}> rained **${formattedPer} ${tokenSymbol}** on **${chain.name}** (${networkName(isTestnet)})`,
           )
-          .setFooter(
-            `Use ${PREFIX}balance to check your balance | ${BRAND.name}`,
-          ),
+          .setFooter(`Use balance to check your balance | ${BRAND.name}`),
       ]).catch(() => {});
     }
   }
@@ -1166,18 +1173,20 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
   }
 
   const tokenSymbol = tokenRaw.toUpperCase();
-  const chainId = chainArg?.toLowerCase() || "ethereum";
+  const requestedChain = chainArg ? resolveChainId(chainArg) : "ethereum";
 
-  if (!CHAIN_IDS.includes(chainId)) {
+  if (!requestedChain) {
     await message.reply(
       v2(
         errorCard(
-          `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+          `Unknown chain "${chainArg}". Valid: ${CHAIN_IDS.join(", ")}`,
         ),
       ),
     );
     return;
   }
+
+  const chainId = requestedChain;
 
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
@@ -1290,9 +1299,7 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
         .setDescription(
           `You claimed **${claimedFormatted} ${tokenSymbol}** from an airdrop by **${message.author.displayName}** on **${chain.name}**`,
         )
-        .setFooter(
-          `Use ${PREFIX}balance to check your balance | ${BRAND.name}`,
-        ),
+        .setFooter(`Use balance to check your balance | ${BRAND.name}`),
     ]).catch(() => {});
 
     // Update the airdrop card with new claim count
@@ -1478,7 +1485,7 @@ async function handleCryply(message: Message): Promise<void> {
         .setDescription(
           `Instant crypto tipping across 10 chains.\n\n` +
             `**Your network:** ${networkName(isTestnet)}\n` +
-            `Use \`${PREFIX}network mainnet\` or \`${PREFIX}network testnet\` to switch.`,
+            `Use \`network mainnet\` or \`network testnet\` to switch.`,
         )
         .addFields(
           { label: "Users", value: `**${userCount.toLocaleString()}**` },
@@ -1492,7 +1499,7 @@ async function handleCryply(message: Message): Promise<void> {
             value: CHAIN_IDS.map((id) => getChain(id).name).join(" | "),
           },
         )
-        .setFooter(`${BRAND.name} | use ${PREFIX}help for all commands`),
+        .setFooter(`${BRAND.name} | use help for all commands`),
       cryplyMenuRow1(),
       cryplyMenuRow2(),
     ),
@@ -1539,7 +1546,7 @@ async function handleNotifications(
           .setTitle("DM notifications")
           .setDescription(
             `DM notifications are currently **${enabled ? "on" : "off"}**.\n` +
-              `Use \`${PREFIX}notifications on\` or \`${PREFIX}notifications off\` to change this.`,
+              `Use \`notifications on\` or \`notifications off\` to change this.`,
           ),
       ),
     );
@@ -1589,8 +1596,8 @@ async function handlePrivateKey(
     return;
   }
 
-  const chainArg = args[0]?.toLowerCase();
-  if (!chainArg || !CHAIN_IDS.includes(chainArg)) {
+  const chainArg = resolveChainId(args[0]);
+  if (!chainArg) {
     await message.reply(
       v2(
         errorCard(
@@ -1659,7 +1666,7 @@ async function handlePrivateKey(
     await message.reply(
       v2(
         errorCard(
-          `No ${chain.name} wallet found. Use \`${PREFIX}deposit ${chainArg}\` to create one.`,
+          `No ${chain.name} wallet found. Use \`deposit ${chainArg}\` to create one.`,
         ),
       ),
     );

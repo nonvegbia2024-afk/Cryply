@@ -136,7 +136,7 @@ export function cryplyMenuRow2(): ActionRowBuilder<MessageActionRowComponentBuil
   );
 }
 
-/** Category picker for /help. */
+/** Category picker for the help menu. */
 export function helpCategoryMenu(
   categories: HelpCategory[],
   selected: string,
@@ -144,13 +144,36 @@ export function helpCategoryMenu(
   return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId("help:category")
-      .setPlaceholder("Browse a help category")
+      .setPlaceholder("Browse a category")
       .addOptions(
-        categories.map((category) => ({
+        categories.slice(0, 25).map((category) => ({
           label: category.label,
           description: category.summary,
           value: category.id,
           default: category.id === selected,
+        })),
+      ),
+  );
+}
+
+/** Command picker for the currently selected help category. */
+export function helpCommandMenu(
+  category: HelpCategory,
+  selected?: string,
+): ActionRowBuilder<MessageActionRowComponentBuilder> | null {
+  if (category.commands.length === 0) return null;
+
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      // The category travels in the customId so the handler never has to
+      // inspect the existing message components.
+      .setCustomId(`help:command:${category.id}`)
+      .setPlaceholder(`Commands in ${category.label}`)
+      .addOptions(
+        category.commands.slice(0, 25).map((name) => ({
+          label: name,
+          value: name,
+          default: name === selected,
         })),
       ),
   );

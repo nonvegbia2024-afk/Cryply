@@ -4,6 +4,7 @@ import { logger } from "../../utils/logger.js";
 import { handlePrefixCommand } from "../prefix/index.js";
 import { errorCard } from "../components/cards.js";
 import { v2 } from "../components/ui.js";
+import { logError } from "../../utils/log-channel.js";
 
 const SUPPORTED_CHANNEL_TYPES = new Set([
   ChannelType.GuildText,
@@ -33,9 +34,23 @@ export function registerMessageHandler(client: Client): void {
       await handlePrefixCommand(message);
     } catch (err) {
       logger.error({ err, user: message.author.id }, "Prefix command failed");
-      await message
-        .reply(v2(errorCard("Something went wrong. Please try again later.")))
-        .catch(() => {});
+      logError("Prefix command failed", err, {
+        User: `${message.author.tag} (${message.author.id})`,
+        Command: message.content.slice(0, 100),
+        Guild: message.guild
+          ? `${message.guild.name} (${message.guild.id})`
+          : "DM",
+      });
+
+      // Surface user-facing validation errors instead of a generic message.
+      const detail =
+        err instanceof Error &&
+        err.message &&
+        !/prisma|sqlite|fetch|socket/i.test(err.message)
+          ? err.message
+          : "Something went wrong. The error was logged.";
+
+      await message.reply(v2(errorCard(detail))).catch(() => {});
     }
   });
 }

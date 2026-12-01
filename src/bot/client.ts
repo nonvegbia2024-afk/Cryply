@@ -14,10 +14,14 @@ import { registerInteractionHandler } from "./events/interactionCreate.js";
 import { registerMessageHandler } from "./events/messageCreate.js";
 import { registerGuildMemberEvents } from "./events/guildMemberAdd.js";
 import { loadCommands } from "./commands/registry.js";
+import { initLogChannel } from "../utils/log-channel.js";
 
 export interface BotCommand {
-  data: { name: string; toJSON: () => unknown };
+  data: { name: string; description?: string; toJSON: () => unknown };
   execute: (interaction: ChatInputCommandInteraction) => Promise<void>;
+  autocomplete?: (
+    interaction: import("discord.js").AutocompleteInteraction,
+  ) => Promise<void>;
 }
 
 export const commands = new Collection<string, BotCommand>();
@@ -53,6 +57,7 @@ export async function startBot(): Promise<Client> {
 
   await client.login(config.discord.token);
   activeClient = client;
+  initLogChannel(client, config.logs.channelId || null);
   logger.info(`Bot logged in with ${commands.size} commands`);
   return client;
 }
