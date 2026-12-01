@@ -193,12 +193,20 @@ manage-server permissions instead of the minimal set.
 
 ### `/help` · `$help [command]`
 
-A category dropdown (overview, tipping, wallet, market, info, settings) — each page is a
-Components V2 card. Pass a command name for detailed usage. Owner-only categories are
-never listed for regular users.
+Two dropdowns: one for the category (overview, tipping, deposit & withdraw, prices &
+tools, history & stats, settings) and one for the commands inside it. Each page is a
+Components V2 card. Every registered command appears somewhere — anything not grouped
+manually lands in a **More** category automatically. Owner-only pages are never listed for
+regular users.
+
+Help text never prints a slash or prefix symbol: commands are named plainly, and the copy
+explains that they work both ways. The `command` option autocompletes from the live
+registry.
 
 ```
-/help command:tip
+/help
+/help command:withdraw
+$help
 $help withdraw
 ```
 
@@ -235,8 +243,34 @@ Toggle DM notifications for tips, rain, airdrops and deposits.
 
 ---
 
+## Chain names
+
+Every command that takes a chain accepts the chain id (`litecoin`), the ticker (`ltc`) or
+the display name (`Litecoin`), in any case. Short forms: `btc`, `ltc`, `eth`, `sol`, `trx`,
+`matic`/`pol`, `arb`, `op`, `avax`, `zk`.
+
 ## Interface
 
 All bot output is rendered with **Components V2**: parallel-safe containers with accent
 colors, separators and action rows. There are no embeds, and no unicode emoji are used in
 the UI — buttons and cards are text-only for now.
+
+Help itself is navigated with two dropdowns: pick a category, then pick a command inside
+it. Every registered command appears, and help text never prints a slash or prefix symbol —
+commands are referred to by name only.
+
+## Logging
+
+Set `LOG_CHANNEL` in `.env` to a channel ID and the bot writes everything there:
+
+| Event       | Example                                                                         |
+| ----------- | ------------------------------------------------------------------------------- |
+| Startup     | bot online, account tag, server and command counts                              |
+| Servers     | added to a server, removed from a server                                        |
+| Errors      | failed slash command, failed prefix command, unhandled rejection, crash on boot |
+| Deposits    | credited deposits with amount, chain and tx hash                                |
+| Withdrawals | completed and failed withdrawals                                                |
+| Security    | bans, rate-limit bursts, large deposits and withdrawals                         |
+
+Per-server log channels (set with `logchannel`) still work and receive the same cards as
+before; `LOG_CHANNEL` is the single operator channel on top of that.

@@ -40,14 +40,14 @@ import { logSecurityEvent } from "../../utils/security.js";
 import { logger } from "../../utils/logger.js";
 
 const ADMIN_HELP =
-  "**Ban a user** `$admin ban @user [reason]`\n" +
-  "**Unban a user** `$admin unban @user`\n" +
-  "**View a balance** `$admin balanceof @user [chain]`\n" +
-  "**Broadcast** `$admin broadcast <message>`\n" +
-  "**Set log channel** `$admin logchannel #channel`\n" +
-  "**Clear log channel** `$admin logchannel off`\n" +
-  "**Stats** `$admin stats`\n" +
-  "**Guild config** `$admin config`";
+  "**Ban a user** `admin ban @user [reason]`\n" +
+  "**Unban a user** `admin unban @user`\n" +
+  "**View a balance** `admin balanceof @user [chain]`\n" +
+  "**Broadcast** `admin broadcast <message>`\n" +
+  "**Set log channel** `admin logchannel #channel`\n" +
+  "**Clear log channel** `admin logchannel off`\n" +
+  "**Stats** `admin stats`\n" +
+  "**Guild config** `admin config`";
 
 async function isAdmin(message: Message): Promise<boolean> {
   if (!message.guild) return false;
@@ -110,9 +110,7 @@ async function adminBan(message: Message, args: string[]): Promise<void> {
   const target = message.mentions.users.first();
   if (!target) {
     await message.reply(
-      v2(
-        errorCard("Mention a user to ban. Usage: `$admin ban @user [reason]`"),
-      ),
+      v2(errorCard("Mention a user to ban. Usage: `admin ban @user [reason]`")),
     );
     return;
   }
@@ -168,7 +166,7 @@ async function adminUnban(message: Message, args: string[]): Promise<void> {
   const target = message.mentions.users.first();
   if (!target) {
     await message.reply(
-      v2(errorCard("Mention a user to unban. Usage: `$admin unban @user`")),
+      v2(errorCard("Mention a user to unban. Usage: `admin unban @user`")),
     );
     return;
   }
@@ -203,7 +201,7 @@ async function adminBalanceof(message: Message, args: string[]): Promise<void> {
   const target = message.mentions.users.first();
   if (!target) {
     await message.reply(
-      v2(errorCard("Mention a user. Usage: `$admin balanceof @user [chain]`")),
+      v2(errorCard("Mention a user. Usage: `admin balanceof @user [chain]`")),
     );
     return;
   }
@@ -262,7 +260,7 @@ async function adminBroadcast(message: Message, args: string[]): Promise<void> {
   const text = args.join(" ");
   if (!text) {
     await message.reply(
-      v2(errorCard("Provide a message. Usage: `$admin broadcast <message>`")),
+      v2(errorCard("Provide a message. Usage: `admin broadcast <message>`")),
     );
     return;
   }
@@ -333,13 +331,12 @@ async function adminLogchannel(
   }
 
   const mentioned = message.mentions.channels.first() as
-    | TextChannel
-    | undefined;
+    TextChannel | undefined;
   if (!mentioned) {
     await message.reply(
       v2(
         errorCard(
-          "Mention a channel or use `off`.\nUsage: `$admin logchannel #channel` or `$admin logchannel off`",
+          "Mention a channel or use `off`.\nUsage: `admin logchannel #channel` or `admin logchannel off`",
         ),
       ),
     );

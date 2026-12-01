@@ -28,6 +28,11 @@ export const config = {
       .map((id) => id.trim())
       .filter(Boolean),
   },
+  logs: {
+    // Optional single channel that receives every bot log: errors, guild joins,
+    // deposits, withdrawals, security events and startup messages.
+    channelId: process.env.LOG_CHANNEL || process.env.LOG_CHANNEL_ID || "",
+  },
   tron: {
     // Optional: TronGrid raises its rate limits when this header is present.
     apiKey: process.env.TRON_API_KEY || "",

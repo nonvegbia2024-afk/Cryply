@@ -9,6 +9,7 @@ import * as configRepo from "../database/repositories/config.repo.js";
 import * as userRepo from "../database/repositories/user.repo.js";
 import { prisma } from "../database/client.js";
 import { logger } from "../utils/logger.js";
+import { sendLogCards } from "../utils/log-channel.js";
 import { v2 } from "./components/ui.js";
 import type { Card } from "./components/ui.js";
 
@@ -58,6 +59,14 @@ export async function logToChannel(
   }
 }
 
+/**
+ * Send to the central LOG_CHANNEL from .env. Used for deposit, withdrawal and
+ * security cards so one channel can hold every log line.
+ */
+export async function logToCentralChannel(cards: Card[]): Promise<void> {
+  sendLogCards(cards);
+}
+
 /** Send to ALL configured log channels (used by background services like deposit poller). */
 export async function logToAllChannels(cards: Card[]): Promise<void> {
   if (!activeClient || cards.length === 0) return;
@@ -69,6 +78,7 @@ export async function logToAllChannels(cards: Card[]): Promise<void> {
     await Promise.allSettled(
       configs.map((c: { guildId: string }) => logToChannel(c.guildId, cards)),
     );
+    await logToCentralChannel(cards);
   } catch (err) {
     logger.warn({ err }, "Failed to log to all channels");
   }

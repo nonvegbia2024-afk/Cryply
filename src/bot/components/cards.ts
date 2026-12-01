@@ -209,7 +209,7 @@ export function walletsCard(params: {
     .setTitle("Your wallets")
     .setDescription(
       `One address per chain | **${networkLabel(params.isTestnet)}**\n` +
-        "Use `/wallet deposit` or `$deposit <chain>` to fund a wallet.",
+        "Use `wallet deposit` or `deposit <chain>` to fund a wallet.",
     );
 
   if (params.wallets.length === 0) {
@@ -311,7 +311,7 @@ export function balancesCard(params: {
   if (params.balances.length === 0) {
     card.addFields({
       label: "No balances yet",
-      value: "Use `/wallet deposit` or `$deposit <chain>` to get started.",
+      value: "Use `wallet deposit` or `deposit <chain>` to get started.",
     });
   } else {
     card.addFields(
@@ -462,7 +462,7 @@ export function networkCard(params: { mode: "mainnet" | "testnet" }): Card {
     .setDescription(`You are currently using **${params.mode}** endpoints.`)
     .addFields(
       { label: "Mode", value: params.mode },
-      { label: "Switch", value: "`/network mainnet` or `/network testnet`" },
+      { label: "Switch", value: "`network mainnet` or `network testnet`" },
     )
     .setFooter(BRAND.name);
 }
@@ -496,34 +496,54 @@ export function commandHelpCard(params: {
   description: string;
 }): Card {
   return brandCard()
-    .setTitle(`/${params.name}`)
+    .setTitle(params.name)
     .addFields(
-      { label: "Usage", value: `\`${params.usage}\`` },
+      { label: "Usage", value: params.usage },
       { label: "Description", value: params.description },
     )
-    .setFooter(BRAND.name);
+    .setFooter(`${BRAND.name} | works as a slash command and with the prefix`);
 }
 
-export function helpCard(params: {
+/** Help detail page for one command, rendered from the command registry. */
+export function helpCommandCard(params: {
+  name: string;
+  description: string;
+  usage?: string;
+}): Card {
+  const fields: Array<{ label: string; value: string }> = [
+    { label: "Description", value: params.description },
+  ];
+
+  if (params.usage) {
+    fields.push({ label: "Usage", value: params.usage });
+  }
+
+  return brandCard()
+    .setTitle(params.name)
+    .setDescription("Pick another command or category from the menus below.")
+    .addFields(...fields)
+    .setFooter(
+      `${BRAND.name} | works as a slash command and with the prefix command`,
+    );
+}
+
+/** Plain overview card used by the prefix help (no dropdowns in messages). */
+export function helpOverviewCard(params: {
+  fields: Array<{ label: string; value: string }>;
   chains: Array<{ name: string; nativeToken: string }>;
-  prefix: string;
 }): Card {
   return brandCard()
     .setTitle(BRAND.name)
     .setDescription(
-      `${BRAND.tagline} Crypto tipping across **${params.chains.length} chains**, on mainnet and testnet.`,
+      `${BRAND.tagline} Crypto tipping across **${params.chains.length} chains**. ` +
+        "Balances stay off-chain until you withdraw.",
     )
     .addFields(
-      { label: "Tipping", value: "`/tip` `/rain` `/airdrop`" },
-      { label: "Wallet", value: "`/deposit` `/withdraw` `/wallet` `/balance`" },
+      ...params.fields,
       {
-        label: "Info",
-        value: "`/history` `/leaderboard` `/price` `/prices` `/stats`",
-      },
-      { label: "Tools", value: "`/convert` `/gas` `/invite` `/help`" },
-      {
-        label: "Prefix commands",
-        value: `Everything above also works with \`${params.prefix}\` instead of \`/\``,
+        label: "How to run them",
+        value:
+          "Type any command as a slash command, or as a message starting with the bot prefix.",
       },
       {
         label: "Supported chains",

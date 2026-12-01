@@ -234,6 +234,57 @@ export const CHAINS: Record<string, ChainConfig> = {
 
 export const CHAIN_IDS = Object.keys(CHAINS);
 
+/** Everyday spellings people type instead of the full chain id. */
+const CHAIN_ALIASES: Record<string, string> = {
+  btc: "bitcoin",
+  bit: "bitcoin",
+  btc_testnet: "bitcoin",
+  ltc: "litecoin",
+  lite: "litecoin",
+  eth: "ethereum",
+  ether: "ethereum",
+  erc20: "ethereum",
+  sol: "solana",
+  trx: "tron",
+  tronix: "tron",
+  matic: "polygon",
+  pol: "polygon",
+  arb: "arbitrum",
+  op: "optimism",
+  avax: "avalanche",
+  zk: "zksync",
+  zks: "zksync",
+};
+
+/**
+ * Resolve user input to a chain id. Accepts the id itself, an alias
+ * (`ltc`, `eth`, `matic`) or a display name (`Litecoin`, `Polygon`) and ignores
+ * case. Returns null when nothing matches.
+ */
+export function resolveChainId(
+  input: string | undefined | null,
+): string | null {
+  if (!input) return null;
+
+  const raw = input.trim().toLowerCase().replace(/^\$/, "");
+  if (!raw) return null;
+
+  if (raw in CHAINS) return raw;
+
+  const alias = CHAIN_ALIASES[raw];
+  if (alias && alias in CHAINS) return alias;
+
+  // Match a display name such as "litecoin" or "polygon".
+  const byName = CHAIN_IDS.find((id) => CHAINS[id]!.name.toLowerCase() === raw);
+  if (byName) return byName;
+
+  // Match a native ticker such as "ltc" (alias map above wins first).
+  const byTicker = CHAIN_IDS.find(
+    (id) => CHAINS[id]!.nativeToken.toLowerCase() === raw,
+  );
+  return byTicker ?? null;
+}
+
 export function getChain(id: string): ChainConfig {
   const chain = CHAINS[id];
   if (!chain) throw new Error(`Unknown chain: ${id}`);
