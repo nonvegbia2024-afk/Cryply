@@ -4,11 +4,7 @@ import {
   getExplorerTxUrl,
 } from "../../blockchain/chains.js";
 import { BRAND, COLORS } from "../../utils/constants.js";
-import {
-  formatTokenAmount,
-  truncateAddress,
-  timeAgo,
-} from "../../utils/format.js";
+import { formatTokenAmount, truncateAddress } from "../../utils/format.js";
 import { Card, networkLabel, progressBar } from "./ui.js";
 
 /**
