@@ -213,6 +213,7 @@ npm run build         # TypeScript compile
 npm run deploy-commands  # Register slash commands
 npm run db:rename     # Migrate hodlr.db -> cryply.db (also runs automatically at startup)
 bash start.sh         # Panel hosting (Pterodactyl/Visihost): install, build, migrate, run
+node index.js         # Same launcher, for panels that only accept a startup file
 npm run db:migrate    # Run Prisma migrations
 npm run db:generate   # Regenerate Prisma client
 npm run format        # Prettier
