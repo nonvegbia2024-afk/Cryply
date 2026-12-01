@@ -107,3 +107,23 @@ curl http://localhost:3000/health
 curl http://localhost:3000/stats
 # {"users":5,"wallets":40,"transactions":{"mainnet":20,"testnet":5,"total":25}}
 ```
+
+## Panel hosting (Pterodactyl, Pelican, Visihost)
+
+Panel hosts give you a container, a console and a startup command — no shell script
+step in between. The repository ships `start.sh` for exactly that:
+
+1. Upload the repository so `package.json` sits in the server root (`/home/container`),
+   or use the panel's GitHub/Software deployment tab.
+2. Create `.env` with `DATABASE_URL=file:/home/container/cryply.db` (absolute path) and
+   `API_PORT` set to the port allocated in the panel.
+3. Set the **Startup Command** to `bash start.sh` and start the server.
+
+`start.sh` installs dependencies on first boot (with `--include=dev`, because panels
+usually set `NODE_ENV=production`), generates the Prisma client, runs `prisma db push`,
+rebuilds when sources change, registers the slash commands, then `exec`s the bot in the
+foreground.
+
+Requirements: **Node 20 or newer** and roughly 1 GB of memory. Panels typically expose
+only the allocated port, so leave the Alchemy webhook unset — the built-in deposit
+poller covers every chain without it.
