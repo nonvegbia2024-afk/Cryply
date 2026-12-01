@@ -135,7 +135,7 @@ export const HELP_CATEGORIES: HelpCategory[] = [
     description: "Everything about your account and the bot itself.",
     fields: [
       { label: "History", value: "`/history [type] [page]`" },
-      { label: "Leaderboard", value: "`/leaderboard [token] [tips]`" },
+      { label: "Leaderboard", value: "`/leaderboard [limit]`" },
       {
         label: "Stats",
         value: "`/stats` users, wallets, transactions, uptime",
