@@ -21,11 +21,15 @@ export const config = {
     apiKey: required("ALCHEMY_API_KEY"),
     webhookSigningKey: process.env.ALCHEMY_WEBHOOK_SIGNING_KEY || "",
   },
+  tron: {
+    // Optional: TronGrid raises its rate limits when this header is present.
+    apiKey: process.env.TRON_API_KEY || "",
+  },
   encryption: {
     secret: required("ENCRYPTION_SECRET"),
   },
   database: {
-    url: optional("DATABASE_URL", "file:/app/data/hodlr.db"),
+    url: optional("DATABASE_URL", "file:/app/data/cryply.db"),
   },
   api: {
     port: parseInt(process.env.PORT || optional("API_PORT", "3000"), 10),

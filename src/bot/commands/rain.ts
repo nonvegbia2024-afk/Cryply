@@ -8,30 +8,44 @@ import * as userRepo from "../../database/repositories/user.repo.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import { findToken } from "../../blockchain/tokens.js";
 import { parseTokenAmount } from "../../utils/format.js";
-import { rainEmbed, errorEmbed } from "../components/embeds.js";
+import { rainCard, errorCard } from "../components/cards.js";
+import { v2Edit } from "../components/ui.js";
 import type { BotCommand } from "../client.js";
 
 const data = new SlashCommandBuilder()
   .setName("rain")
   .setDescription("Distribute crypto to recent active users")
   .addNumberOption((opt) =>
-    opt.setName("amount").setDescription("Total amount to distribute").setRequired(true).setMinValue(0.000001),
+    opt
+      .setName("amount")
+      .setDescription("Total amount to distribute")
+      .setRequired(true)
+      .setMinValue(0.000001),
   )
   .addStringOption((opt) =>
-    opt.setName("token").setDescription("Token symbol (e.g. ETH, USDC)").setRequired(true),
+    opt
+      .setName("token")
+      .setDescription("Token symbol (e.g. ETH, USDC)")
+      .setRequired(true),
   )
   .addStringOption((opt) =>
     opt
       .setName("chain")
       .setDescription("Blockchain (defaults to ethereum)")
-      .addChoices(...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c }))),
+      .addChoices(
+        ...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c })),
+      ),
   );
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
   await interaction.deferReply();
 
   const amount = interaction.options.getNumber("amount", true);
-  const tokenSymbol = interaction.options.getString("token", true).toUpperCase();
+  const tokenSymbol = interaction.options
+    .getString("token", true)
+    .toUpperCase();
   const chainId = interaction.options.getString("chain") || "ethereum";
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
@@ -42,9 +56,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   if (tokenSymbol !== chain.nativeToken) {
     const tokenInfo = findToken(tokenSymbol, chainId);
     if (!tokenInfo) {
-      await interaction.editReply({
-        embeds: [errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`)],
-      });
+      await interaction.editReply(
+        v2Edit(errorCard(`Token ${tokenSymbol} not found on ${chain.name}.`)),
+      );
       return;
     }
     token = tokenInfo.contractAddress;
@@ -54,21 +68,22 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   // Get recent active members (fetched from guild members)
   const guild = interaction.guild;
   if (!guild) {
-    await interaction.editReply({ embeds: [errorEmbed("This command can only be used in servers")] });
+    await interaction.editReply(
+      v2Edit(errorCard("This command can only be used in servers.")),
+    );
     return;
   }
 
   const members = await guild.members.fetch({ limit: 100 });
   const eligible = members
     .filter(
-      (m: GuildMember) =>
-        !m.user.bot && m.user.id !== interaction.user.id,
+      (m: GuildMember) => !m.user.bot && m.user.id !== interaction.user.id,
     )
     .map((m: GuildMember) => m.user.id)
     .slice(0, 50);
 
   if (eligible.length === 0) {
-    await interaction.editReply({ embeds: [errorEmbed("No eligible recipients")] });
+    await interaction.editReply(v2Edit(errorCard("No eligible recipients.")));
     return;
   }
 
@@ -84,13 +99,13 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   );
 
   if (!result.success) {
-    await interaction.editReply({ embeds: [errorEmbed(result.error!)] });
+    await interaction.editReply(v2Edit(errorCard(result.error!)));
     return;
   }
 
-  await interaction.editReply({
-    embeds: [
-      rainEmbed({
+  await interaction.editReply(
+    v2Edit(
+      rainCard({
         senderTag: interaction.user.displayName,
         totalAmount: result.totalAmount,
         perUser: result.perUser,
@@ -100,8 +115,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
         chainId,
         isTestnet,
       }),
-    ],
-  });
+    ),
+  );
 }
 
 export default { data, execute } satisfies BotCommand;

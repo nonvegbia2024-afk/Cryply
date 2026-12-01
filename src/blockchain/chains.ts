@@ -1,21 +1,51 @@
 import { Network } from "alchemy-sdk";
 
-export type ChainType = "evm" | "solana";
+export type ChainFamily = "evm" | "solana" | "utxo" | "tron";
+
+export interface ChainNetwork {
+  /** Block explorer root, no trailing slash. */
+  explorer: string;
+  /** Alchemy network enum (EVM and Solana only). */
+  network?: Network;
+  /** Alchemy RPC host suffix, e.g. `eth-mainnet` (EVM and Solana only). */
+  rpcSuffix?: string;
+  /** HTTP API used by the chain's own provider (Esplora for UTXO, TronGrid for Tron). */
+  apiUrl?: string;
+}
 
 export interface ChainConfig {
   id: string;
   name: string;
-  type: ChainType;
+  type: ChainFamily;
   nativeToken: string;
   nativeDecimals: number;
-  mainnet: { network: Network; rpcSuffix: string; explorer: string };
-  testnet: { network: Network; rpcSuffix: string; explorer: string };
+  mainnet: ChainNetwork;
+  /** null when the chain has no public testnet wired up in this bot. */
+  testnet: ChainNetwork | null;
   color: number;
-  emoji: string;
   derivationPath: string;
 }
 
+const EVM_PATH = "m/44'/60'/0'/0/0";
+
 export const CHAINS: Record<string, ChainConfig> = {
+  bitcoin: {
+    id: "bitcoin",
+    name: "Bitcoin",
+    type: "utxo",
+    nativeToken: "BTC",
+    nativeDecimals: 8,
+    mainnet: {
+      explorer: "https://mempool.space",
+      apiUrl: "https://mempool.space/api",
+    },
+    testnet: {
+      explorer: "https://mempool.space/testnet",
+      apiUrl: "https://mempool.space/testnet/api",
+    },
+    color: 0xf7931a,
+    derivationPath: "m/84'/0'/0'/0/0",
+  },
   ethereum: {
     id: "ethereum",
     name: "Ethereum",
@@ -33,8 +63,58 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.etherscan.io",
     },
     color: 0x627eea,
-    emoji: "⟠",
-    derivationPath: "m/44'/60'/0'/0/0",
+    derivationPath: EVM_PATH,
+  },
+  solana: {
+    id: "solana",
+    name: "Solana",
+    type: "solana",
+    nativeToken: "SOL",
+    nativeDecimals: 9,
+    mainnet: {
+      network: Network.SOLANA_MAINNET,
+      rpcSuffix: "solana-mainnet",
+      explorer: "https://solscan.io",
+    },
+    testnet: {
+      network: Network.SOLANA_DEVNET,
+      rpcSuffix: "solana-devnet",
+      explorer: "https://solscan.io?cluster=devnet",
+    },
+    color: 0x14f195,
+    derivationPath: "m/44'/501'/0'/0'",
+  },
+  tron: {
+    id: "tron",
+    name: "Tron",
+    type: "tron",
+    nativeToken: "TRX",
+    nativeDecimals: 6,
+    mainnet: {
+      explorer: "https://tronscan.org",
+      apiUrl: "https://api.trongrid.io",
+    },
+    testnet: {
+      explorer: "https://nile.tronscan.org",
+      apiUrl: "https://nile.trongrid.io",
+    },
+    color: 0xff060a,
+    derivationPath: "m/44'/195'/0'/0/0",
+  },
+  litecoin: {
+    id: "litecoin",
+    name: "Litecoin",
+    type: "utxo",
+    nativeToken: "LTC",
+    nativeDecimals: 8,
+    mainnet: {
+      explorer: "https://litecoinspace.org",
+      apiUrl: "https://litecoinspace.org/api",
+    },
+    // No public Esplora instance is available for Litecoin testnet.
+    testnet: null,
+    color: 0x345d9d,
+    derivationPath: "m/84'/2'/0'/0/0",
   },
   polygon: {
     id: "polygon",
@@ -53,8 +133,7 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://amoy.polygonscan.com",
     },
     color: 0x8247e5,
-    emoji: "🟣",
-    derivationPath: "m/44'/60'/0'/0/0",
+    derivationPath: EVM_PATH,
   },
   arbitrum: {
     id: "arbitrum",
@@ -73,8 +152,7 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.arbiscan.io",
     },
     color: 0x28a0f0,
-    emoji: "🔵",
-    derivationPath: "m/44'/60'/0'/0/0",
+    derivationPath: EVM_PATH,
   },
   optimism: {
     id: "optimism",
@@ -93,8 +171,7 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia-optimism.etherscan.io",
     },
     color: 0xff0420,
-    emoji: "🔴",
-    derivationPath: "m/44'/60'/0'/0/0",
+    derivationPath: EVM_PATH,
   },
   base: {
     id: "base",
@@ -113,8 +190,7 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.basescan.org",
     },
     color: 0x0052ff,
-    emoji: "🔷",
-    derivationPath: "m/44'/60'/0'/0/0",
+    derivationPath: EVM_PATH,
   },
   zksync: {
     id: "zksync",
@@ -133,8 +209,7 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.explorer.zksync.io",
     },
     color: 0x8c8dfc,
-    emoji: "💠",
-    derivationPath: "m/44'/60'/0'/0/0",
+    derivationPath: EVM_PATH,
   },
   avalanche: {
     id: "avalanche",
@@ -153,28 +228,7 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://testnet.snowtrace.io",
     },
     color: 0xe84142,
-    emoji: "🔺",
-    derivationPath: "m/44'/60'/0'/0/0",
-  },
-  solana: {
-    id: "solana",
-    name: "Solana",
-    type: "solana",
-    nativeToken: "SOL",
-    nativeDecimals: 9,
-    mainnet: {
-      network: Network.SOLANA_MAINNET,
-      rpcSuffix: "solana-mainnet",
-      explorer: "https://solscan.io",
-    },
-    testnet: {
-      network: Network.SOLANA_DEVNET,
-      rpcSuffix: "solana-devnet",
-      explorer: "https://solscan.io?cluster=devnet",
-    },
-    color: 0x9945ff,
-    emoji: "◎",
-    derivationPath: "m/44'/501'/0'/0'",
+    derivationPath: EVM_PATH,
   },
 };
 
@@ -186,9 +240,51 @@ export function getChain(id: string): ChainConfig {
   return chain;
 }
 
-export function getNetworkConfig(chainId: string, isTestnet: boolean) {
+export function supportsTestnet(chainId: string): boolean {
+  return getChain(chainId).testnet !== null;
+}
+
+/** Network config, or null when the chain is not available on that network. */
+export function getNetworkConfig(
+  chainId: string,
+  isTestnet: boolean,
+): ChainNetwork | null {
   const chain = getChain(chainId);
   return isTestnet ? chain.testnet : chain.mainnet;
+}
+
+/** Network config that throws a user-safe error when the network is missing. */
+export function requireNetwork(
+  chainId: string,
+  isTestnet: boolean,
+): ChainNetwork {
+  const net = getNetworkConfig(chainId, isTestnet);
+  if (!net) {
+    const chain = getChain(chainId);
+    throw new Error(
+      `${chain.name} is only available on mainnet right now. Switch with /network mainnet.`,
+    );
+  }
+  return net;
+}
+
+/**
+ * Chains that can actually move funds on the given network. Used by wallet
+ * creation, balance views and the deposit poller so testnet-only gaps
+ * (e.g. Litecoin testnet) never produce dead addresses.
+ */
+export function getSupportedChainIds(isTestnet: boolean): string[] {
+  return CHAIN_IDS.filter((chainId) => !isTestnet || supportsTestnet(chainId));
+}
+
+function withExplorerPath(explorer: string, path: string): string {
+  // Solana explorers keep the cluster in a query string, so the path has to be
+  // inserted before it (`https://solscan.io?cluster=devnet`).
+  const queryIndex = explorer.indexOf("?");
+  if (queryIndex === -1) return `${explorer}${path}`;
+  const base = explorer.slice(0, queryIndex);
+  const query = explorer.slice(queryIndex);
+  return `${base}${path}${query}`;
 }
 
 export function getExplorerTxUrl(
@@ -197,10 +293,11 @@ export function getExplorerTxUrl(
   isTestnet: boolean,
 ): string {
   const net = getNetworkConfig(chainId, isTestnet);
-  if (chainId === "solana") {
-    return `${net.explorer}/tx/${txHash}`;
+  if (!net) return "";
+  if (chainId === "tron") {
+    return `${net.explorer}/#/transaction/${txHash}`;
   }
-  return `${net.explorer}/tx/${txHash}`;
+  return withExplorerPath(net.explorer, `/tx/${txHash}`);
 }
 
 export function getExplorerAddressUrl(
@@ -209,8 +306,22 @@ export function getExplorerAddressUrl(
   isTestnet: boolean,
 ): string {
   const net = getNetworkConfig(chainId, isTestnet);
-  if (chainId === "solana") {
-    return `${net.explorer}/account/${address}`;
+  if (!net) return "";
+
+  if (chainId === "tron") {
+    return `${net.explorer}/#/address/${address}`;
   }
-  return `${net.explorer}/address/${address}`;
+  if (chainId === "solana") {
+    return withExplorerPath(net.explorer, `/account/${address}`);
+  }
+  return withExplorerPath(net.explorer, `/address/${address}`);
+}
+
+/** Human label for a network, e.g. `Ethereum Sepolia`. */
+export function networkDisplayName(
+  chainId: string,
+  isTestnet: boolean,
+): string {
+  const chain = getChain(chainId);
+  return isTestnet ? `${chain.name} testnet` : chain.name;
 }

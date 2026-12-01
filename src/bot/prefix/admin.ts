@@ -1,5 +1,5 @@
 /**
- * Admin commands for Hodlr.
+ * Admin commands for Cryply.
  *
  * Usage: $admin <subcommand> [args]
  *
@@ -16,29 +16,38 @@
  * can run these commands.
  */
 
-import { type Message, PermissionFlagsBits, type TextChannel } from "discord.js";
+import {
+  type Message,
+  PermissionFlagsBits,
+  type TextChannel,
+} from "discord.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import * as configRepo from "../../database/repositories/config.repo.js";
 import { prisma } from "../../database/client.js";
 import { formatTokenAmount } from "../../utils/format.js";
-import { brandEmbed, errorEmbed, successEmbed } from "../components/embeds.js";
-import { EMOJIS, PREFIX } from "../../utils/constants.js";
+import {
+  balancesCard,
+  brandCard,
+  errorCard,
+  statsCard,
+  successCard,
+} from "../components/cards.js";
+import { COLORS, PREFIX, BRAND } from "../../utils/constants.js";
+import { v2 } from "../components/ui.js";
 import { logSecurityEvent } from "../../utils/security.js";
 import { logger } from "../../utils/logger.js";
 
-const ADMIN_HELP = `
-**$admin subcommands:**
-\`ban @user [reason]\` — Block user from using the bot
-\`unban @user\` — Remove a ban
-\`balanceof @user [chain]\` — View a user's balance
-\`broadcast <message>\` — DM all known users
-\`logchannel #channel\` — Set log channel
-\`logchannel off\` — Remove log channel
-\`stats\` — Bot-wide stats
-\`config\` — View guild configuration
-`.trim();
+const ADMIN_HELP =
+  "**Ban a user** `$admin ban @user [reason]`\n" +
+  "**Unban a user** `$admin unban @user`\n" +
+  "**View a balance** `$admin balanceof @user [chain]`\n" +
+  "**Broadcast** `$admin broadcast <message>`\n" +
+  "**Set log channel** `$admin logchannel #channel`\n" +
+  "**Clear log channel** `$admin logchannel off`\n" +
+  "**Stats** `$admin stats`\n" +
+  "**Guild config** `$admin config`";
 
 async function isAdmin(message: Message): Promise<boolean> {
   if (!message.guild) return false;
@@ -56,32 +65,42 @@ async function isAdmin(message: Message): Promise<boolean> {
   return false;
 }
 
-export async function handleAdminCommand(message: Message, args: string[]): Promise<void> {
+export async function handleAdminCommand(
+  message: Message,
+  args: string[],
+): Promise<void> {
   if (!(await isAdmin(message))) {
-    await message.reply({
-      embeds: [errorEmbed("You need **Manage Server** permission to use admin commands.")],
-    });
+    await message.reply(
+      v2(
+        errorCard(
+          "You need **Manage Server** permission to use admin commands.",
+        ),
+      ),
+    );
     return;
   }
 
   const sub = args[0]?.toLowerCase();
 
   switch (sub) {
-    case "ban":       return adminBan(message, args.slice(1));
-    case "unban":     return adminUnban(message, args.slice(1));
-    case "balanceof": return adminBalanceof(message, args.slice(1));
-    case "broadcast": return adminBroadcast(message, args.slice(1));
-    case "logchannel":return adminLogchannel(message, args.slice(1));
-    case "stats":     return adminStats(message);
-    case "config":    return adminConfig(message);
+    case "ban":
+      return adminBan(message, args.slice(1));
+    case "unban":
+      return adminUnban(message, args.slice(1));
+    case "balanceof":
+      return adminBalanceof(message, args.slice(1));
+    case "broadcast":
+      return adminBroadcast(message, args.slice(1));
+    case "logchannel":
+      return adminLogchannel(message, args.slice(1));
+    case "stats":
+      return adminStats(message);
+    case "config":
+      return adminConfig(message);
     default:
-      await message.reply({
-        embeds: [
-          brandEmbed()
-            .setTitle(`${EMOJIS.warning} Admin Commands`)
-            .setDescription(ADMIN_HELP),
-        ],
-      });
+      await message.reply(
+        v2(brandCard().setTitle("Admin commands").setDescription(ADMIN_HELP)),
+      );
   }
 }
 
@@ -90,11 +109,15 @@ export async function handleAdminCommand(message: Message, args: string[]): Prom
 async function adminBan(message: Message, args: string[]): Promise<void> {
   const target = message.mentions.users.first();
   if (!target) {
-    await message.reply({ embeds: [errorEmbed("Mention a user to ban. Usage: `$admin ban @user [reason]`")] });
+    await message.reply(
+      v2(
+        errorCard("Mention a user to ban. Usage: `$admin ban @user [reason]`"),
+      ),
+    );
     return;
   }
   if (target.id === message.author.id) {
-    await message.reply({ embeds: [errorEmbed("You can't ban yourself.")] });
+    await message.reply(v2(errorCard("You can't ban yourself.")));
     return;
   }
 
@@ -116,26 +139,26 @@ async function adminBan(message: Message, args: string[]): Promise<void> {
     "User banned",
   );
 
-  await message.reply({
-    embeds: [
-      successEmbed(
-        "User Banned",
-        `**${target.username}** has been banned from using Hodlr.` +
+  await message.reply(
+    v2(
+      successCard(
+        "User banned",
+        `**${target.username}** has been banned from using Cryply.` +
           (reason ? `\nReason: ${reason}` : ""),
       ),
-    ],
-  });
+    ),
+  );
 
   // Notify the banned user
   try {
-    await target.send({
-      embeds: [
-        errorEmbed(
-          `You have been banned from using **Hodlr** in **${message.guild?.name ?? "a server"}**.` +
+    await target.send(
+      v2(
+        errorCard(
+          `You have been banned from using **${BRAND.name}** in **${message.guild?.name ?? "a server"}**.` +
             (reason ? `\nReason: ${reason}` : ""),
         ),
-      ],
-    });
+      ),
+    );
   } catch {
     // DMs disabled
   }
@@ -144,13 +167,15 @@ async function adminBan(message: Message, args: string[]): Promise<void> {
 async function adminUnban(message: Message, args: string[]): Promise<void> {
   const target = message.mentions.users.first();
   if (!target) {
-    await message.reply({ embeds: [errorEmbed("Mention a user to unban. Usage: `$admin unban @user`")] });
+    await message.reply(
+      v2(errorCard("Mention a user to unban. Usage: `$admin unban @user`")),
+    );
     return;
   }
 
   const result = await configRepo.unbanUser(target.id);
   if (!result) {
-    await message.reply({ embeds: [errorEmbed(`**${target.username}** is not banned.`)] });
+    await message.reply(v2(errorCard(`**${target.username}** is not banned.`)));
     return;
   }
 
@@ -159,19 +184,27 @@ async function adminUnban(message: Message, args: string[]): Promise<void> {
     discordId: target.id,
     extra: { unbannedBy: message.author.id },
   });
-  logger.info({ unbannedUser: target.id, unbannedBy: message.author.id }, "User unbanned");
+  logger.info(
+    { unbannedUser: target.id, unbannedBy: message.author.id },
+    "User unbanned",
+  );
 
-  await message.reply({
-    embeds: [successEmbed("User Unbanned", `**${target.username}** can now use Hodlr again.`)],
-  });
+  await message.reply(
+    v2(
+      successCard(
+        "User unbanned",
+        `**${target.username}** can now use Cryply again.`,
+      ),
+    ),
+  );
 }
 
 async function adminBalanceof(message: Message, args: string[]): Promise<void> {
   const target = message.mentions.users.first();
   if (!target) {
-    await message.reply({
-      embeds: [errorEmbed("Mention a user. Usage: `$admin balanceof @user [chain]`")],
-    });
+    await message.reply(
+      v2(errorCard("Mention a user. Usage: `$admin balanceof @user [chain]`")),
+    );
     return;
   }
 
@@ -181,43 +214,56 @@ async function adminBalanceof(message: Message, args: string[]): Promise<void> {
 
   const user = await userRepo.getUser(target.id);
   if (!user) {
-    await message.reply({ embeds: [errorEmbed(`No account found for **${target.username}**`)] });
+    await message.reply(
+      v2(errorCard(`No account found for **${target.username}**.`)),
+    );
     return;
   }
 
   const chains = chainArg ? [chainArg] : CHAIN_IDS;
-  const embed = brandEmbed()
-    .setTitle(`${EMOJIS.wallet} Balance — ${target.username}`)
-    .setDescription(
-      isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`,
-    );
+  const entries: Array<{
+    chainId: string;
+    amount: string;
+    decimals: number;
+    symbol: string;
+  }> = [];
 
-  let hasAny = false;
   for (const chainId of chains) {
     if (!CHAIN_IDS.includes(chainId)) continue;
     const chain = getChain(chainId);
-    const bal = await txRepo.getUserBalance(user.id, chainId, "native", isTestnet);
+    const bal = await txRepo.getUserBalance(
+      user.id,
+      chainId,
+      "native",
+      isTestnet,
+    );
     if (bal > 0n || chainArg) {
-      embed.addFields({
-        name: `${chain.emoji} ${chain.name}`,
-        value: `\`${formatTokenAmount(bal.toString(), chain.nativeDecimals)} ${chain.nativeToken}\``,
-        inline: true,
+      entries.push({
+        chainId,
+        amount: bal.toString(),
+        decimals: chain.nativeDecimals,
+        symbol: chain.nativeToken,
       });
-      hasAny = true;
     }
   }
 
-  if (!hasAny) {
-    embed.setDescription(`${embed.data.description}\n\nNo balances found.`);
+  const card = balancesCard({ balances: entries, isTestnet }).setTitle(
+    `Balance | ${target.username}`,
+  );
+
+  if (entries.length === 0) {
+    card.addFields({ label: "Balances", value: "No balances found." });
   }
 
-  await message.reply({ embeds: [embed] });
+  await message.reply(v2(card));
 }
 
 async function adminBroadcast(message: Message, args: string[]): Promise<void> {
   const text = args.join(" ");
   if (!text) {
-    await message.reply({ embeds: [errorEmbed("Provide a message. Usage: `$admin broadcast <message>`")] });
+    await message.reply(
+      v2(errorCard("Provide a message. Usage: `$admin broadcast <message>`")),
+    );
     return;
   }
 
@@ -225,15 +271,17 @@ async function adminBroadcast(message: Message, args: string[]): Promise<void> {
   let sent = 0;
   let failed = 0;
 
-  const broadcastEmbed = brandEmbed()
-    .setTitle(`${EMOJIS.warning} Announcement`)
+  const broadcastCard = brandCard()
+    .setTitle("Announcement")
     .setDescription(text)
-    .setFooter({ text: `Broadcast from ${message.guild?.name ?? "Hodlr Admin"} · Hodlr` });
+    .setFooter(
+      `Broadcast from ${message.guild?.name ?? `${BRAND.name} admin`} | ${BRAND.name}`,
+    );
 
   for (const u of allUsers) {
     try {
       const user = await message.client.users.fetch(u.discordId);
-      await user.send({ embeds: [broadcastEmbed] });
+      await user.send(v2(broadcastCard));
       sent++;
     } catch {
       failed++;
@@ -241,23 +289,31 @@ async function adminBroadcast(message: Message, args: string[]): Promise<void> {
   }
 
   logger.info(
-    { sentBy: message.author.id, delivered: sent, failed, guild: message.guild?.id },
+    {
+      sentBy: message.author.id,
+      delivered: sent,
+      failed,
+      guild: message.guild?.id,
+    },
     "Broadcast sent",
   );
 
-  await message.reply({
-    embeds: [
-      successEmbed(
-        "Broadcast Sent",
+  await message.reply(
+    v2(
+      successCard(
+        "Broadcast sent",
         `Delivered to **${sent}** users. Failed for **${failed}** (DMs disabled).`,
       ),
-    ],
-  });
+    ),
+  );
 }
 
-async function adminLogchannel(message: Message, args: string[]): Promise<void> {
+async function adminLogchannel(
+  message: Message,
+  args: string[],
+): Promise<void> {
   if (!message.guild) {
-    await message.reply({ embeds: [errorEmbed("This command requires a server.")] });
+    await message.reply(v2(errorCard("This command requires a server.")));
     return;
   }
 
@@ -265,87 +321,113 @@ async function adminLogchannel(message: Message, args: string[]): Promise<void> 
 
   if (arg === "off" || arg === "none" || arg === "disable") {
     await configRepo.setLogChannel(message.guild.id, null);
-    await message.reply({
-      embeds: [successEmbed("Log Channel Disabled", "Hodlr will no longer log activity to a channel.")],
-    });
+    await message.reply(
+      v2(
+        successCard(
+          "Log channel disabled",
+          `${BRAND.name} will no longer log activity to a channel.`,
+        ),
+      ),
+    );
     return;
   }
 
-  const mentioned = message.mentions.channels.first() as TextChannel | undefined;
+  const mentioned = message.mentions.channels.first() as
+    | TextChannel
+    | undefined;
   if (!mentioned) {
-    await message.reply({
-      embeds: [
-        errorEmbed(
+    await message.reply(
+      v2(
+        errorCard(
           "Mention a channel or use `off`.\nUsage: `$admin logchannel #channel` or `$admin logchannel off`",
         ),
-      ],
-    });
+      ),
+    );
     return;
   }
 
   await configRepo.setLogChannel(message.guild.id, mentioned.id);
-  await message.reply({
-    embeds: [
-      successEmbed(
-        "Log Channel Set",
-        `All Hodlr activity will be logged to ${mentioned}.`,
+  await message.reply(
+    v2(
+      successCard(
+        "Log channel set",
+        `All ${BRAND.name} activity will be logged to ${mentioned}.`,
       ),
-    ],
-  });
+    ),
+  );
 }
 
 async function adminStats(message: Message): Promise<void> {
   const userCount = await prisma.user.count();
   const walletCount = await prisma.wallet.count();
-  const mainnetTxCount = await prisma.transaction.count({ where: { isTestnet: false } });
-  const testnetTxCount = await prisma.transaction.count({ where: { isTestnet: true } });
+  const mainnetTxCount = await prisma.transaction.count({
+    where: { isTestnet: false },
+  });
+  const testnetTxCount = await prisma.transaction.count({
+    where: { isTestnet: true },
+  });
   const tipCount = await prisma.transaction.count({ where: { type: "tip" } });
-  const depositCount = await prisma.transaction.count({ where: { type: "deposit" } });
-  const withdrawCount = await prisma.transaction.count({ where: { type: "withdraw" } });
+  const depositCount = await prisma.transaction.count({
+    where: { type: "deposit" },
+  });
+  const withdrawCount = await prisma.transaction.count({
+    where: { type: "withdraw" },
+  });
   const banCount = await prisma.bannedUser.count();
 
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.leaderboard} Hodlr Stats`)
-        .addFields(
-          { name: "👥 Users", value: `**${userCount.toLocaleString()}**`, inline: true },
-          { name: "👛 Wallets", value: `**${walletCount.toLocaleString()}**`, inline: true },
-          { name: "🚫 Banned", value: `**${banCount.toLocaleString()}**`, inline: true },
-          { name: "📦 Mainnet Txns", value: `**${mainnetTxCount.toLocaleString()}**`, inline: true },
-          { name: "🧪 Testnet Txns", value: `**${testnetTxCount.toLocaleString()}**`, inline: true },
-          { name: "\u200b", value: "\u200b", inline: true },
-          { name: `${EMOJIS.tip} Tips`, value: `**${tipCount.toLocaleString()}**`, inline: true },
-          { name: `${EMOJIS.deposit} Deposits`, value: `**${depositCount.toLocaleString()}**`, inline: true },
-          { name: `${EMOJIS.withdraw} Withdrawals`, value: `**${withdrawCount.toLocaleString()}**`, inline: true },
-        ),
-    ],
-  });
+  await message.reply(
+    v2(
+      statsCard({
+        title: `${BRAND.name} stats`,
+        fields: [
+          { label: "Users", value: `**${userCount.toLocaleString()}**` },
+          { label: "Wallets", value: `**${walletCount.toLocaleString()}**` },
+          { label: "Banned", value: `**${banCount.toLocaleString()}**` },
+          {
+            label: "Mainnet txns",
+            value: `**${mainnetTxCount.toLocaleString()}**`,
+          },
+          {
+            label: "Testnet txns",
+            value: `**${testnetTxCount.toLocaleString()}**`,
+          },
+          { label: "Tips", value: `**${tipCount.toLocaleString()}**` },
+          { label: "Deposits", value: `**${depositCount.toLocaleString()}**` },
+          {
+            label: "Withdrawals",
+            value: `**${withdrawCount.toLocaleString()}**`,
+          },
+        ],
+        footer: BRAND.name,
+      }),
+    ),
+  );
 }
 
 async function adminConfig(message: Message): Promise<void> {
   if (!message.guild) {
-    await message.reply({ embeds: [errorEmbed("This command requires a server.")] });
+    await message.reply(v2(errorCard("This command requires a server.")));
     return;
   }
 
   const cfg = await configRepo.getGuildConfig(message.guild.id);
 
-  const logChannel = cfg?.logChannelId
-    ? `<#${cfg.logChannelId}>`
-    : "Not set";
+  const logChannel = cfg?.logChannelId ? `<#${cfg.logChannelId}>` : "Not set";
   const adminRole = cfg?.adminRoleId
     ? `<@&${cfg.adminRoleId}>`
     : "Not set (Manage Server only)";
 
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`⚙️ Guild Config — ${message.guild.name}`)
+  await message.reply(
+    v2(
+      brandCard()
+        .setColor(COLORS.brand)
+        .setTitle(`Guild config | ${message.guild.name}`)
         .addFields(
-          { name: "Log Channel", value: logChannel, inline: true },
-          { name: "Admin Role", value: adminRole, inline: true },
-        ),
-    ],
-  });
+          { label: "Log channel", value: logChannel },
+          { label: "Admin role", value: adminRole },
+          { label: "Prefix", value: `\`${PREFIX}\`` },
+        )
+        .setFooter(BRAND.name),
+    ),
+  );
 }

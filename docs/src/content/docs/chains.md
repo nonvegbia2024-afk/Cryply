@@ -1,9 +1,13 @@
 ---
 title: Supported Chains
-description: All blockchains supported by Hodlr
+description: All blockchains supported by Cryply
 ---
 
-Hodlr supports **8 blockchains** through the [Alchemy](https://www.alchemy.com/) API, each with mainnet and testnet.
+Cryply supports **10 blockchains**: Bitcoin, Litecoin, Ethereum, Solana, Tron, Polygon,
+Arbitrum, Optimism, Base, zkSync and Avalanche. EVM chains and Solana go through the
+[Alchemy](https://www.alchemy.com/) API; Bitcoin and Litecoin use public Esplora
+endpoints; Tron uses the public TronGrid API. No extra API keys are needed for the
+non-Alchemy chains.
 
 ## EVM Chains
 
@@ -73,6 +77,45 @@ Hodlr supports **8 blockchains** through the [Alchemy](https://www.alchemy.com/)
 
 ## Non-EVM Chains
 
+### Bitcoin
+
+| | |
+|---|---|
+| **Native Token** | BTC |
+| **Address format** | Native segwit / BIP84 (`bc1...`) |
+| **Mainnet API** | [mempool.space](https://mempool.space) |
+| **Testnet** | Bitcoin testnet3 (`tb1...`), same API under `/testnet` |
+| **Explorer** | [mempool.space](https://mempool.space) |
+
+Deposits are credited after one confirmation. Withdrawals build a PSBT, pick UTXOs
+automatically and take the fee rate from the node's `fee-estimates` endpoint.
+
+### Litecoin
+
+| | |
+|---|---|
+| **Native Token** | LTC |
+| **Address format** | Native segwit / BIP84 (`ltc1...`) |
+| **Mainnet API** | [litecoinspace.org](https://litecoinspace.org) |
+| **Testnet** | Not available — Litecoin runs on mainnet only |
+| **Explorer** | [litecoinspace.org](https://litecoinspace.org) |
+
+### Tron
+
+| | |
+|---|---|
+| **Native Token** | TRX |
+| **Address format** | Base58 (`T...`) |
+| **Mainnet API** | [TronGrid](https://www.trongrid.io) |
+| **Testnet** | Nile (`nile.trongrid.io`) |
+| **Explorer** | [tronscan.org](https://tronscan.org) |
+
+Tron wallets are derived with the standard `m/44'/195'/0'/0/0` path. Set `TRON_API_KEY`
+to lift TronGrid's public rate limits; everything works without it. Deposits are
+detected for native TRX and for every TRC20 token in the registry (USDT, USDC).
+Withdrawals are signed locally and broadcast through TronGrid; TRC20 transfers set a
+100 TRX fee limit.
+
 ### Solana
 
 | | |
@@ -83,19 +126,34 @@ Hodlr supports **8 blockchains** through the [Alchemy](https://www.alchemy.com/)
 | **Explorer** | [solscan.io](https://solscan.io) |
 | **Testnet Faucet** | [solfaucet.com](https://solfaucet.com/) |
 
-Solana uses a separate wallet format (Ed25519 keypairs) from EVM chains. Hodlr automatically manages this — each user gets both EVM and Solana wallets.
+Solana uses a separate wallet format (Ed25519 keypairs) from EVM chains. Cryply manages
+every chain family for you: each user gets an EVM address, a Solana address, a Tron
+address, and one native segwit address each for Bitcoin and Litecoin. All keys are
+derived deterministically per user and chain, then encrypted at rest.
 
 ## Supported Tokens
 
-Each chain supports its **native token** plus popular **ERC-20 tokens** (or SPL tokens on Solana):
+Each chain supports its **native token** plus the stablecoins and wrapped assets listed
+in `src/blockchain/tokens.ts`:
 
-- **USDC** — Available on Ethereum, Polygon, Arbitrum, Optimism, Base, Avalanche
-- **USDT** — Available on Ethereum, Polygon, Arbitrum
-- **DAI** — Available on Ethereum
-- **LINK** — Available on Ethereum
-- **WETH** — Available on Ethereum, Polygon
-- **ARB** — Available on Arbitrum
-- **OP** — Available on Optimism
-- **WAVAX** — Available on Avalanche
+| Token | Chains |
+|-------|--------|
+| BTC | Bitcoin |
+| LTC | Litecoin |
+| TRX | Tron |
+| ETH | Ethereum, Arbitrum, Optimism, Base, zkSync |
+| SOL | Solana |
+| POL | Polygon |
+| AVAX | Avalanche |
+| USDC | Ethereum, Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche, Solana (SPL) |
+| USDT | Ethereum, Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche, Solana (SPL), Tron (TRC20) |
+| DAI | Ethereum |
+| LINK | Ethereum |
+| WETH | Ethereum, Polygon |
+| ARB | Arbitrum |
+| OP | Optimism |
+| WAVAX | Avalanche |
 
-Any ERC-20 token can be deposited and withdrawn. The above tokens are pre-configured for easy use with the `/tip` and `/rain` commands.
+Contract addresses are normalised to lowercase for every chain except Tron, where the
+base58 form is case-sensitive — that keeps deposit detection and withdrawal lookups
+pointing at the same balance row.

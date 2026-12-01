@@ -1,6 +1,6 @@
 ---
 title: Deployment
-description: Deploy Hodlr with Docker, Railway, or manually
+description: Deploy Cryply with Docker, Railway, or manually
 ---
 
 ## Docker
@@ -12,22 +12,28 @@ cp .env.example .env
 # Fill in .env
 
 docker-compose up -d
-docker-compose logs -f hodlr
+docker-compose logs -f cryply
 ```
 
 The compose file mounts a persistent volume at `/app/data` for SQLite and runs health checks on `/health`.
 
+> Upgrading from Hodlr: the SQLite file is now `cryply.db`. The bot copies an existing
+> `hodlr.db` (and its `-wal`/`-shm` sidecars) to the new name on startup, so a volume
+> that already contains `hodlr.db` keeps its data. If your old stack used a differently
+> named Docker volume, mount it at `/app/data` here — the file at `/app/data/hodlr.db`
+> is picked up automatically.
+
 ### Dockerfile only
 
 ```bash
-docker build -t hodlr .
+docker build -t cryply .
 docker run -d \
-  --name hodlr \
+  --name cryply \
   --env-file .env \
-  -e DATABASE_URL=file:/app/data/hodlr.db \
-  -v hodlr-data:/app/data \
+  -e DATABASE_URL=file:/app/data/cryply.db \
+  -v cryply-data:/app/data \
   -p 3000:3000 \
-  hodlr
+  cryply
 ```
 
 ---
@@ -74,7 +80,7 @@ node dist/index.js
 
 ```bash
 npm i -g pm2
-pm2 start dist/index.js --name hodlr
+pm2 start dist/index.js --name cryply
 pm2 save && pm2 startup
 ```
 

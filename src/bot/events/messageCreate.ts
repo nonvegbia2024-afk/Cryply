@@ -1,7 +1,9 @@
 import { type Client, type Message, ChannelType } from "discord.js";
-import { PREFIX, EMOJIS } from "../../utils/constants.js";
+import { PREFIX } from "../../utils/constants.js";
 import { logger } from "../../utils/logger.js";
 import { handlePrefixCommand } from "../prefix/index.js";
+import { errorCard } from "../components/cards.js";
+import { v2 } from "../components/ui.js";
 
 const SUPPORTED_CHANNEL_TYPES = new Set([
   ChannelType.GuildText,
@@ -19,7 +21,10 @@ export function registerMessageHandler(client: Client): void {
     if (!message.content.startsWith(PREFIX)) return;
 
     // Only handle in supported channel types (guild channels, threads, forums, DMs)
-    if (message.channel.type !== undefined && !SUPPORTED_CHANNEL_TYPES.has(message.channel.type)) {
+    if (
+      message.channel.type !== undefined &&
+      !SUPPORTED_CHANNEL_TYPES.has(message.channel.type)
+    ) {
       return;
     }
 
@@ -28,7 +33,9 @@ export function registerMessageHandler(client: Client): void {
       await handlePrefixCommand(message);
     } catch (err) {
       logger.error({ err, user: message.author.id }, "Prefix command failed");
-      await message.reply(`${EMOJIS.error} Something went wrong. Please try again later.`);
+      await message
+        .reply(v2(errorCard("Something went wrong. Please try again later.")))
+        .catch(() => {});
     }
   });
 }

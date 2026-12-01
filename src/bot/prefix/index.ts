@@ -1,6 +1,10 @@
-import { type Message, type GuildMember, ComponentType, type ButtonInteraction } from "discord.js";
-import { ethers } from "ethers";
-import { PublicKey } from "@solana/web3.js";
+import {
+  MessageFlags,
+  ComponentType,
+  type Message,
+  type GuildMember,
+  type ButtonInteraction,
+} from "discord.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import { findToken } from "../../blockchain/tokens.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
@@ -8,48 +12,91 @@ import * as txRepo from "../../database/repositories/transaction.repo.js";
 import * as airdropRepo from "../../database/repositories/airdrop.repo.js";
 import * as configRepo from "../../database/repositories/config.repo.js";
 import { handleAdminCommand } from "./admin.js";
-import { getOrCreateWallet, getAllWallets, getPrivateKey } from "../../core/wallet.service.js";
+import {
+  getOrCreateWallet,
+  getAllWallets,
+  getPrivateKey,
+} from "../../core/wallet.service.js";
 import { dmUserIfEnabled, logToChannel } from "../notifications.js";
 import { activeClient } from "../client.js";
-import { checkRateLimit, recordUsage, formatRetryAfter, type RateLimitAction } from "../../utils/rate-limit.js";
+import {
+  checkRateLimit,
+  recordUsage,
+  formatRetryAfter,
+  type RateLimitAction,
+} from "../../utils/rate-limit.js";
 import { logSecurityEvent } from "../../utils/security.js";
 import { sendTip } from "../../core/tip.service.js";
 import { sendRain } from "../../core/rain.service.js";
-import { getLeaderboard, getLeaderboardUSD, getLeaderboardTips } from "../../core/leaderboard.service.js";
+import {
+  getLeaderboard,
+  getLeaderboardUSD,
+  getLeaderboardTips,
+} from "../../core/leaderboard.service.js";
 import { getPrice, getPrices } from "../../core/price.service.js";
+import { convertAmount } from "../../core/convert.service.js";
+import { getNetworkFees } from "../../core/fee.service.js";
+import { buildInviteUrl } from "../../core/invite.service.js";
+import { prisma } from "../../database/client.js";
 import { withdraw } from "../../core/withdraw.service.js";
 import { createAirdrop, claimAirdrop } from "../../core/airdrop.service.js";
-import * as alchemyApi from "../../blockchain/alchemy.js";
-import { getSolBalance } from "../../blockchain/solana.js";
-import { parseTokenAmount, formatTokenAmount, formatUsd } from "../../utils/format.js";
+import { getOnChainBalances } from "../../core/balance.service.js";
+import { getTokensForChain } from "../../blockchain/tokens.js";
 import {
-  tipEmbed,
-  rainEmbed,
-  airdropEmbed,
-  balanceEmbed,
-  errorEmbed,
-  successEmbed,
-  brandEmbed,
-  walletEmbed,
-  withdrawEmbed,
-  depositEmbed,
-} from "../components/embeds.js";
+  addressValidationError,
+  isValidAddress,
+} from "../../blockchain/address.js";
+import {
+  parseTokenAmount,
+  formatTokenAmount,
+  formatUsd,
+} from "../../utils/format.js";
+import {
+  airdropCard,
+  balanceCard,
+  balancesCard,
+  brandCard,
+  commandHelpCard,
+  depositCard,
+  convertCard,
+  errorCard,
+  gasCard,
+  helpCard,
+  inviteCard,
+  leaderboardCard,
+  networkCard,
+  priceCard,
+  pricesCard,
+  statsCard,
+  rainCard,
+  settingsCard,
+  successCard,
+  tipCard,
+  walletsCard,
+  warnCard,
+  withdrawCard,
+} from "../components/cards.js";
+import {
+  Card,
+  networkLabel as networkName,
+  v2,
+  v2Edit,
+} from "../components/ui.js";
 import {
   airdropClaimButton,
   tipActionRow,
   depositActionRow,
   withdrawActionRow,
-  hodlrMenuRow1,
-  hodlrMenuRow2,
+  cryplyMenuRow1,
+  cryplyMenuRow2,
 } from "../components/buttons.js";
-import { BRAND, EMOJIS, PREFIX, LIMITS } from "../../utils/constants.js";
-
-const MEDALS = ["🥇", "🥈", "🥉"];
+import { BRAND, COLORS, PREFIX, LIMITS } from "../../utils/constants.js";
 
 const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   tip: {
     usage: `${PREFIX}tip @user <amount> <token> [chain]`,
-    description: "Send an instant off-chain tip. Example: `$tip @alice 0.01 ETH ethereum`",
+    description:
+      "Send an instant off-chain tip. Example: `$tip @alice 0.01 ETH ethereum`",
   },
   rain: {
     usage: `${PREFIX}rain <amount> <token> [chain]`,
@@ -57,7 +104,8 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   },
   airdrop: {
     usage: `${PREFIX}airdrop <amount> <token> <slots> [chain]`,
-    description: "Drop tokens for the first N people to claim. Example: `$airdrop 1 ETH 10`",
+    description:
+      "Drop tokens for the first N people to claim. Example: `$airdrop 1 ETH 10`",
   },
   balance: {
     usage: `${PREFIX}balance [chain]`,
@@ -94,20 +142,43 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   },
   notifications: {
     usage: `${PREFIX}notifications [on|off]`,
-    description: "Toggle DM notifications for tips, rain, airdrops, and deposits.",
+    description:
+      "Toggle DM notifications for tips, rain, airdrops, and deposits.",
   },
   privatekey: {
     usage: `${PREFIX}privatekey <chain>`,
-    description: "Export your private key for a chain. DMs only — type CONFIRM when prompted.",
+    description:
+      "Export your private key for a chain. DMs only — type CONFIRM when prompted.",
   },
-  hodlr: {
-    usage: `${PREFIX}hodlr`,
+  convert: {
+    usage: `${PREFIX}convert <amount> <from> <to>`,
+    description:
+      "Convert between coins or USD. Example: `$convert 0.5 btc usd`",
+  },
+  prices: {
+    usage: `${PREFIX}prices [tokens]`,
+    description: "Market overview for BTC, ETH, SOL, LTC, TRX, POL and more.",
+  },
+  gas: {
+    usage: `${PREFIX}gas`,
+    description: "Current transfer fee for every supported chain.",
+  },
+  stats: {
+    usage: `${PREFIX}stats`,
+    description: "Cryply usage and uptime stats.",
+  },
+  invite: {
+    usage: `${PREFIX}invite`,
+    description: "Get the link to add Cryply to another server.",
+  },
+  cryply: {
+    usage: `${PREFIX}cryply`,
     description: "Bot overview, stats, and quick-action buttons.",
   },
 };
 
 /**
- * Check a per-action rate limit and reply with an error embed if exceeded.
+ * Check a per-action rate limit and reply with an error card if exceeded.
  * Returns true if the user is rate limited (caller should return early).
  */
 async function isRateLimited(
@@ -117,22 +188,24 @@ async function isRateLimited(
   const result = checkRateLimit(message.author.id, action);
   if (!result.allowed) {
     const retryStr = formatRetryAfter(result.retryAfterMs);
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setColor(0xff8800)
-          .setTitle("⏱️ Slow down")
-          .setDescription(
-            `You're doing that too fast.\n` +
-              `Limit: **${result.limitLabel}**\n` +
-              `Try again in **${retryStr}**.`,
-          ),
-      ],
-    });
+    await message.reply(
+      v2(
+        warnCard(
+          "Slow down",
+          `You're doing that too fast.\n` +
+            `Limit: **${result.limitLabel}**\n` +
+            `Try again in **${retryStr}**.`,
+        ),
+      ),
+    );
     logSecurityEvent({
       type: "RATE_LIMITED",
       discordId: message.author.id,
-      extra: { action, limitLabel: result.limitLabel ?? "", retryAfterMs: result.retryAfterMs },
+      extra: {
+        action,
+        limitLabel: result.limitLabel ?? "",
+        retryAfterMs: result.retryAfterMs,
+      },
     });
     return true;
   }
@@ -146,14 +219,14 @@ async function isRateLimited(
 async function redirectToDm(message: Message): Promise<boolean> {
   if (!message.guild) return false;
   try {
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setColor(0xf5a623)
-          .setTitle(`${EMOJIS.wallet} Sent to DMs`)
-          .setDescription("Wallet operations are handled privately. Check your DMs."),
-      ],
-    });
+    await message.reply(
+      v2(
+        warnCard(
+          "Sent to DMs",
+          "Wallet operations are handled privately. Check your DMs.",
+        ),
+      ),
+    );
   } catch {
     // channel permissions issue
   }
@@ -173,14 +246,14 @@ export async function handlePrefixCommand(message: Message): Promise<void> {
     const rl = checkRateLimit(message.author.id, "command");
     if (!rl.allowed) {
       const retryStr = formatRetryAfter(rl.retryAfterMs);
-      await message.reply({
-        embeds: [
-          brandEmbed()
-            .setColor(0xff4444)
-            .setTitle("🛑 Too many commands")
-            .setDescription(`Max 15 commands per minute. Try again in **${retryStr}**.`),
-        ],
-      });
+      await message.reply(
+        v2(
+          warnCard(
+            "Too many commands",
+            `Max 15 commands per minute. Try again in **${retryStr}**.`,
+          ),
+        ),
+      );
       logSecurityEvent({
         type: "COMMAND_SPAM",
         discordId: message.author.id,
@@ -196,7 +269,9 @@ export async function handlePrefixCommand(message: Message): Promise<void> {
     try {
       const banned = await configRepo.isUserBanned(message.author.id);
       if (banned) {
-        await message.reply({ embeds: [errorEmbed("You have been banned from using Hodlr.")] });
+        await message.reply(
+          v2(errorCard("You have been banned from using Cryply.")),
+        );
         return;
       }
     } catch {
@@ -205,33 +280,59 @@ export async function handlePrefixCommand(message: Message): Promise<void> {
   }
 
   switch (cmd) {
-    case "help":        return handleHelp(message, args);
-    case "tip":         return handleTip(message, args);
-    case "balance":     return handleBalance(message, args);
-    case "network":     return handleNetwork(message, args);
-    case "price":       return handlePrice(message, args);
-    case "wallet":      return handleWallet(message, args);
-    case "rain":        return handleRain(message, args);
-    case "airdrop":     return handleAirdrop(message, args);
-    case "leaderboard": return handleLeaderboard(message, args);
+    case "help":
+      return handleHelp(message, args);
+    case "tip":
+      return handleTip(message, args);
+    case "balance":
+      return handleBalance(message, args);
+    case "network":
+      return handleNetwork(message, args);
+    case "price":
+      return handlePrice(message, args);
+    case "wallet":
+      return handleWallet(message, args);
+    case "rain":
+      return handleRain(message, args);
+    case "airdrop":
+      return handleAirdrop(message, args);
+    case "leaderboard":
+      return handleLeaderboard(message, args);
     // top-level aliases
-    case "withdraw":    return handleWithdrawAlias(message, args);
-    case "deposit":     return handleDepositAlias(message, args);
+    case "withdraw":
+      return handleWithdrawAlias(message, args);
+    case "deposit":
+      return handleDepositAlias(message, args);
     // extras
-    case "hodlr":         return handleHodlr(message);
-    case "config":        return handleConfig(message);
-    case "notifications": return handleNotifications(message, args);
-    case "privatekey":    return handlePrivateKey(message, args);
+    case "cryply":
+      return handleCryply(message);
+    case "config":
+      return handleConfig(message);
+    case "notifications":
+      return handleNotifications(message, args);
+    case "privatekey":
+      return handlePrivateKey(message, args);
+    case "convert":
+      return handleConvert(message, args);
+    case "prices":
+      return handlePrices(message, args);
+    case "gas":
+      return handleGas(message);
+    case "stats":
+      return handleStats(message);
+    case "invite":
+      return handleInvite(message);
     // admin
-    case "admin":         return handleAdminCommand(message, args);
+    case "admin":
+      return handleAdminCommand(message, args);
     default:
-      await message.reply({
-        embeds: [
-          errorEmbed(
+      await message.reply(
+        v2(
+          errorCard(
             `Unknown command \`${PREFIX}${cmd}\`. Use \`${PREFIX}help\` for a list of commands.`,
           ),
-        ],
-      });
+        ),
+      );
   }
 }
 
@@ -244,56 +345,29 @@ async function handleHelp(message: Message, args: string[]): Promise<void> {
 
   if (specificCmd && COMMAND_HELP[specificCmd]) {
     const help = COMMAND_HELP[specificCmd];
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`${PREFIX}${specificCmd}`)
-          .addFields(
-            { name: "Usage", value: `\`${help.usage}\``, inline: false },
-            { name: "Description", value: help.description, inline: false },
-          ),
-      ],
-    });
+    await message.reply(
+      v2(
+        commandHelpCard({
+          name: specificCmd,
+          usage: help.usage,
+          description: help.description,
+        }),
+      ),
+    );
     return;
   }
 
-  const chainList = CHAIN_IDS.map((c) => {
-    const ch = getChain(c);
-    return `${ch.emoji} **${ch.name}** — ${ch.nativeToken}`;
-  }).join("\n");
-
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${BRAND.name}`)
-        .setDescription(
-          `Prefix: \`${PREFIX}\` or use slash commands\nRun \`${PREFIX}help <command>\` for details`,
-        )
-        .addFields(
-          {
-            name: `${EMOJIS.tip} Tipping`,
-            value: `\`${PREFIX}tip\`  \`${PREFIX}rain\`  \`${PREFIX}airdrop\``,
-            inline: false,
-          },
-          {
-            name: `${EMOJIS.wallet} Wallet`,
-            value: `\`${PREFIX}deposit\`  \`${PREFIX}withdraw\`  \`${PREFIX}balance\`  \`${PREFIX}wallet\``,
-            inline: false,
-          },
-          {
-            name: `${EMOJIS.history} Info`,
-            value: `\`${PREFIX}leaderboard\`  \`${PREFIX}price\`  \`${PREFIX}hodlr\``,
-            inline: false,
-          },
-          {
-            name: `⚙️ Settings`,
-            value: `\`${PREFIX}network\`  \`${PREFIX}config\`  \`${PREFIX}notifications\`  \`${PREFIX}privatekey\``,
-            inline: false,
-          },
-          { name: "Chains", value: chainList, inline: false },
-        ),
-    ],
-  });
+  await message.reply(
+    v2(
+      helpCard({
+        chains: CHAIN_IDS.map((chainId) => {
+          const chain = getChain(chainId);
+          return { name: chain.name, nativeToken: chain.nativeToken };
+        }),
+        prefix: PREFIX,
+      }),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -307,7 +381,7 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
     (u) => !u.bot && u.id !== message.author.id,
   );
   if (targets.length === 0) {
-    await message.reply({ embeds: [errorEmbed(`Usage: \`${COMMAND_HELP.tip.usage}\``)] });
+    await message.reply(v2(errorCard(`Usage: \`${COMMAND_HELP.tip.usage}\``)));
     return;
   }
 
@@ -315,13 +389,13 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
   const [amountStr, tokenRaw, chainArg] = nonMentionArgs;
 
   if (!amountStr || !tokenRaw) {
-    await message.reply({ embeds: [errorEmbed(`Usage: \`${COMMAND_HELP.tip.usage}\``)] });
+    await message.reply(v2(errorCard(`Usage: \`${COMMAND_HELP.tip.usage}\``)));
     return;
   }
 
   const totalAmount = parseFloat(amountStr);
   if (isNaN(totalAmount) || totalAmount <= 0) {
-    await message.reply({ embeds: [errorEmbed("Invalid amount")] });
+    await message.reply(v2(errorCard("Invalid amount")));
     return;
   }
 
@@ -329,9 +403,13 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
   const chainId = chainArg?.toLowerCase() || "ethereum";
 
   if (!CHAIN_IDS.includes(chainId)) {
-    await message.reply({
-      embeds: [errorEmbed(`Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`)],
-    });
+    await message.reply(
+      v2(
+        errorCard(
+          `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+        ),
+      ),
+    );
     return;
   }
 
@@ -344,9 +422,9 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
   if (tokenSymbol !== chain.nativeToken) {
     const tokenInfo = findToken(tokenSymbol, chainId);
     if (!tokenInfo) {
-      await message.reply({
-        embeds: [errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`)],
-      });
+      await message.reply(
+        v2(errorCard(`Token ${tokenSymbol} not found on ${chain.name}`)),
+      );
       return;
     }
     token = tokenInfo.contractAddress;
@@ -394,63 +472,66 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
   }
 
   if (succeeded.length === 0) {
-    await message.reply({ embeds: [errorEmbed(failed[0] ?? "Tip failed")] });
+    await message.reply(v2(errorCard(failed[0] ?? "Tip failed")));
     return;
   }
 
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
   const formattedPer = formatTokenAmount(rawPerAmount, decimals);
   const formattedTotal = formatTokenAmount(
     (BigInt(rawPerAmount) * BigInt(succeeded.length)).toString(),
     decimals,
   );
   const recipientList = succeeded.map((id) => `<@${id}>`).join(", ");
+  const tipLabel = `${formattedTotal} ${tokenSymbol}`;
 
-  const embed = brandEmbed()
-    .setColor(0x00ff88)
-    .setTitle(`${EMOJIS.tip} Tip Sent`)
+  const card = tipCard({
+    senderTag: message.author.displayName,
+    receiverTag:
+      succeeded.length > 1 ? `${succeeded.length} recipients` : recipientList,
+    amount: rawPerAmount,
+    decimals,
+    tokenSymbol,
+    chainId,
+    isTestnet,
+  })
     .setDescription(
-      `<@${message.author.id}> sent **${formattedPer} ${tokenSymbol}** to ${recipientList} on ${chain.emoji} **${chain.name}** ${networkLabel}`,
-    );
-
-  if (succeeded.length > 1) {
-    embed.addFields({
-      name: "Total",
-      value: `\`${formattedTotal} ${tokenSymbol}\` split among **${succeeded.length}** recipients`,
-      inline: false,
+      `<@${message.author.id}> tipped ${recipientList} on **${chain.name}**`,
+    )
+    .addFields({
+      label: "Total",
+      value: `\`${tipLabel}\` split ${succeeded.length > 1 ? `across **${succeeded.length}** recipients` : "to one recipient"}`,
     });
-  }
 
   if (failed.length > 0) {
-    embed.addFields({ name: "Failed", value: failed.join("\n"), inline: false });
+    card.addFields({ label: "Failed", value: failed.join("\n") });
   }
 
-  await message.reply({ embeds: [embed], components: [tipActionRow()] });
+  await message.reply(v2(card, tipActionRow()));
 
   // Log to guild channel
   logToChannel(message.guild?.id, [
-    brandEmbed()
-      .setColor(0x00ff88)
-      .setTitle(`${EMOJIS.tip} Tip`)
+    brandCard()
+      .setColor(COLORS.success)
+      .setTitle("Tip sent")
       .setDescription(
-        `<@${message.author.id}> tipped **${formattedTotal} ${tokenSymbol}** to ${recipientList} on ${chain.emoji} ${chain.name}`,
+        `<@${message.author.id}> tipped **${tipLabel}** to ${recipientList} on ${chain.name}`,
       )
-      .setFooter({ text: networkLabel }),
+      .setFooter(`${BRAND.name} | ${chain.name} | ${networkName(isTestnet)}`),
   ]).catch(() => {});
 
   // DM each recipient
   for (const targetId of succeeded) {
-    const targetUser = message.mentions.users.get(targetId);
     dmUserIfEnabled(targetId, [
-      brandEmbed()
-        .setColor(0x00ff88)
-        .setTitle(`${EMOJIS.tip} You received a tip!`)
+      brandCard()
+        .setColor(COLORS.success)
+        .setTitle("You received a tip")
         .setDescription(
-          `<@${message.author.id}> sent you **${formattedPer} ${tokenSymbol}** on ${chain.emoji} **${chain.name}** ${networkLabel}`,
+          `<@${message.author.id}> sent you **${formattedPer} ${tokenSymbol}** on **${chain.name}** (${networkName(isTestnet)})`,
         )
-        .setFooter({ text: `Use ${PREFIX}balance to check your balance · Hodlr` }),
+        .setFooter(
+          `Use ${PREFIX}balance to check your balance | ${BRAND.name}`,
+        ),
     ]).catch(() => {});
-    void targetUser;
   }
 }
 
@@ -464,11 +545,13 @@ async function handleBalance(message: Message, args: string[]): Promise<void> {
   const specificChain = args[0]?.toLowerCase();
 
   if (specificChain && !CHAIN_IDS.includes(specificChain)) {
-    await message.reply({
-      embeds: [
-        errorEmbed(`Unknown chain \`${specificChain}\`. Valid: ${CHAIN_IDS.join(", ")}`),
-      ],
-    });
+    await message.reply(
+      v2(
+        errorCard(
+          `Unknown chain \`${specificChain}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+        ),
+      ),
+    );
     return;
   }
 
@@ -476,84 +559,92 @@ async function handleBalance(message: Message, args: string[]): Promise<void> {
 
   if (specificChain) {
     const chain = getChain(specificChain);
-    const { address } = await getOrCreateWallet(message.author.id, specificChain, isTestnet);
-    const balances: Array<{ symbol: string; amount: string; decimals: number }> = [];
-
-    let nativeBalance: string;
-    if (chain.type === "solana") {
-      nativeBalance = await getSolBalance(address, isTestnet);
-    } else {
-      nativeBalance = await alchemyApi.getBalance(specificChain, address, isTestnet);
-    }
-
-    const internalBalance = await txRepo.getUserBalance(
-      user.id,
+    const { address } = await getOrCreateWallet(
+      message.author.id,
       specificChain,
-      "native",
       isTestnet,
     );
-    const totalNative = (BigInt(nativeBalance) + internalBalance).toString();
-    balances.push({
-      symbol: chain.nativeToken,
-      amount: totalNative,
-      decimals: chain.nativeDecimals,
-    });
-
-    if (chain.type === "evm") {
-      try {
-        const tokenBals = await alchemyApi.getTokenBalances(specificChain, address, isTestnet);
-        for (const tb of tokenBals) {
-          const meta = await alchemyApi.getTokenMetadata(
-            specificChain,
-            tb.contractAddress,
-            isTestnet,
-          );
-          if (meta.symbol) {
-            balances.push({
-              symbol: meta.symbol,
-              amount: tb.balance,
-              decimals: meta.decimals ?? 18,
-            });
-          }
-        }
-      } catch {
-        // Token balance fetch may fail on some chains
-      }
+    let onChain: Awaited<ReturnType<typeof getOnChainBalances>> = [];
+    try {
+      onChain = await getOnChainBalances(specificChain, address, isTestnet);
+    } catch {
+      // RPC hiccups should never hide the internal balance.
     }
 
-    await message.reply({ embeds: [balanceEmbed({ chainId: specificChain, balances, isTestnet })] });
-  } else {
-    const embed = brandEmbed()
-      .setTitle(`${EMOJIS.wallet} All Balances`)
-      .setDescription(
-        isTestnet
-          ? `${EMOJIS.testnet} **Testnet** — internal balances`
-          : `${EMOJIS.mainnet} **Mainnet** — internal balances`,
-      );
-
-    let hasBalances = false;
-    for (const chainId of CHAIN_IDS) {
-      const chain = getChain(chainId);
-      const internalBalance = await txRepo.getUserBalance(user.id, chainId, "native", isTestnet);
-      if (internalBalance > 0n) {
-        embed.addFields({
-          name: `${chain.emoji} ${chain.name}`,
-          value: `\`${formatTokenAmount(internalBalance.toString(), chain.nativeDecimals)} ${chain.nativeToken}\``,
-          inline: true,
-        });
-        hasBalances = true;
-      }
-    }
-
-    if (!hasBalances) {
-      embed.addFields({
-        name: "No balances yet",
-        value: `Use \`${PREFIX}deposit <chain>\` or \`${PREFIX}wallet deposit <chain>\` to get started!`,
-        inline: false,
+    const merged = new Map<
+      string,
+      { symbol: string; amount: string; decimals: number }
+    >();
+    for (const entry of onChain) {
+      merged.set(entry.token, {
+        symbol: entry.symbol,
+        amount: entry.amount,
+        decimals: entry.decimals,
       });
     }
 
-    await message.reply({ embeds: [embed] });
+    const tracked: Array<{ token: string; symbol: string; decimals: number }> =
+      [
+        {
+          token: "native",
+          symbol: chain.nativeToken,
+          decimals: chain.nativeDecimals,
+        },
+        ...getTokensForChain(specificChain).map((token) => ({
+          token: token.contractAddress,
+          symbol: token.symbol,
+          decimals: token.decimals,
+        })),
+      ];
+
+    for (const entry of tracked) {
+      const internal = await txRepo.getUserBalance(
+        user.id,
+        specificChain,
+        entry.token,
+        isTestnet,
+      );
+      if (internal <= 0n) continue;
+      const existing = merged.get(entry.token);
+      merged.set(entry.token, {
+        symbol: existing?.symbol ?? entry.symbol,
+        amount: (BigInt(existing?.amount ?? 0) + internal).toString(),
+        decimals: existing?.decimals ?? entry.decimals,
+      });
+    }
+
+    const balances = [...merged.values()];
+
+    await message.reply(
+      v2(balanceCard({ chainId: specificChain, balances, isTestnet })),
+    );
+  } else {
+    const entries: Array<{
+      chainId: string;
+      amount: string;
+      decimals: number;
+      symbol: string;
+    }> = [];
+
+    for (const chainId of CHAIN_IDS) {
+      const chain = getChain(chainId);
+      const internalBalance = await txRepo.getUserBalance(
+        user.id,
+        chainId,
+        "native",
+        isTestnet,
+      );
+      if (internalBalance > 0n) {
+        entries.push({
+          chainId,
+          amount: internalBalance.toString(),
+          decimals: chain.nativeDecimals,
+          symbol: chain.nativeToken,
+        });
+      }
+    }
+
+    await message.reply(v2(balancesCard({ balances: entries, isTestnet })));
   }
 }
 
@@ -566,34 +657,28 @@ async function handleNetwork(message: Message, args: string[]): Promise<void> {
 
   if (!mode) {
     const current = await userRepo.getUserNetwork(message.author.id);
-    const emoji = current === "testnet" ? EMOJIS.testnet : EMOJIS.mainnet;
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`${EMOJIS.network} Current Network`)
-          .setDescription(`You're on **${emoji} ${current}**`),
-      ],
-    });
+    await message.reply(
+      v2(networkCard({ mode: current === "testnet" ? "testnet" : "mainnet" })),
+    );
     return;
   }
 
   if (mode !== "mainnet" && mode !== "testnet") {
-    await message.reply({ embeds: [errorEmbed("Use `mainnet` or `testnet`")] });
+    await message.reply(v2(errorCard("Use `mainnet` or `testnet`")));
     return;
   }
 
   await userRepo.findOrCreateUser(message.author.id);
   await userRepo.setUserNetwork(message.author.id, mode);
 
-  const emoji = mode === "testnet" ? EMOJIS.testnet : EMOJIS.mainnet;
-  await message.reply({
-    embeds: [
-      successEmbed(
-        "Network Switched",
-        `Now using **${emoji} ${mode}**. All commands will use ${mode} endpoints.`,
+  await message.reply(
+    v2(
+      successCard(
+        "Network switched",
+        `Now using **${mode}**. All commands will use ${mode} endpoints.`,
       ),
-    ],
-  });
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -603,34 +688,29 @@ async function handleNetwork(message: Message, args: string[]): Promise<void> {
 async function handlePrice(message: Message, args: string[]): Promise<void> {
   const symbol = args[0]?.toUpperCase();
   if (!symbol) {
-    await message.reply({ embeds: [errorEmbed(`Usage: \`${COMMAND_HELP.price.usage}\``)] });
+    await message.reply(
+      v2(errorCard(`Usage: \`${COMMAND_HELP.price.usage}\``)),
+    );
     return;
   }
 
   const info = await getPrice(symbol);
   if (!info) {
-    await message.reply({
-      embeds: [errorEmbed(`Price data not available for **${symbol}**`)],
-    });
+    await message.reply(
+      v2(errorCard(`Price data not available for **${symbol}**`)),
+    );
     return;
   }
 
-  const changeEmoji = info.change24h >= 0 ? "📈" : "📉";
-  const changeColor = info.change24h >= 0 ? 0x00ff88 : 0xff4444;
-  const changeStr = `${info.change24h >= 0 ? "+" : ""}${info.change24h.toFixed(2)}%`;
-
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setColor(changeColor)
-        .setTitle(`${EMOJIS.price} ${symbol} Price`)
-        .addFields(
-          { name: "Price (USD)", value: `**${formatUsd(info.price)}**`, inline: true },
-          { name: `${changeEmoji} 24h Change`, value: `**${changeStr}**`, inline: true },
-        )
-        .setFooter({ text: "Powered by CoinGecko · Hodlr" }),
-    ],
-  });
+  await message.reply(
+    v2(
+      priceCard({
+        symbol,
+        price: info.price,
+        change24h: info.change24h,
+      }),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -653,41 +733,39 @@ async function handleWallet(message: Message, args: string[]): Promise<void> {
   const isTestnet = network === "testnet";
 
   const wallets = await getAllWallets(message.author.id, isTestnet);
-  const embed = brandEmbed()
-    .setTitle(`${EMOJIS.wallet} Your Wallets`)
-    .setDescription(
-      `Network: ${isTestnet ? `${EMOJIS.testnet} **Testnet**` : `${EMOJIS.mainnet} **Mainnet**`}\n` +
-        `Use \`${PREFIX}deposit <chain>\` to fund a wallet.`,
-    );
 
-  for (const w of wallets) {
-    const chain = getChain(w.chain);
-    embed.addFields({
-      name: `${chain.emoji} ${chain.name}`,
-      value: `\`${w.address}\``,
-      inline: false,
-    });
-  }
-
-  await message.reply({ embeds: [embed] });
+  await message.reply(
+    v2(
+      walletsCard({
+        wallets: wallets.map((wallet: { chain: string; address: string }) => ({
+          chain: wallet.chain,
+          address: wallet.address,
+        })),
+        isTestnet,
+      }),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
 // DEPOSIT — core flow (used by $wallet deposit and $deposit alias)
 // ---------------------------------------------------------------------------
 
-async function handleDepositFlow(message: Message, args: string[]): Promise<void> {
+async function handleDepositFlow(
+  message: Message,
+  args: string[],
+): Promise<void> {
   const shouldRedirect = await redirectToDm(message);
 
   const chainId = args[0]?.toLowerCase();
   if (!chainId || !CHAIN_IDS.includes(chainId)) {
-    const errEmbed = errorEmbed(
+    const errCard = errorCard(
       `Specify a valid chain: ${CHAIN_IDS.join(", ")}\nUsage: \`${COMMAND_HELP.deposit.usage}\``,
     );
     if (shouldRedirect) {
-      await message.author.send({ embeds: [errEmbed] }).catch(() => {});
+      await message.author.send(v2(errCard)).catch(() => {});
     } else {
-      await message.reply({ embeds: [errEmbed] });
+      await message.reply(v2(errCard));
     }
     return;
   }
@@ -696,33 +774,44 @@ async function handleDepositFlow(message: Message, args: string[]): Promise<void
   const isTestnet = network === "testnet";
   const result = await getOrCreateWallet(message.author.id, chainId, isTestnet);
 
-  const embed = depositEmbed({ chain: chainId, address: result.address, isTestnet });
+  const card = depositCard({
+    chain: chainId,
+    address: result.address,
+    isTestnet,
+  });
 
   if (shouldRedirect) {
-    await message.author
-      .send({ embeds: [embed], components: [depositActionRow()] })
-      .catch(() => {});
+    await message.author.send(v2(card, depositActionRow())).catch(() => {});
   } else {
-    await message.reply({ embeds: [embed], components: [depositActionRow()] });
+    await message.reply(v2(card, depositActionRow()));
   }
 
   // If this is a newly created wallet, DM the private key to the user
   if (result.isNew && result.newPrivateKey) {
     const chain = getChain(chainId);
     await message.author
-      .send({
-        embeds: [
-          brandEmbed()
-            .setColor(0xff4444)
-            .setTitle(`🔑 New ${chain.emoji} ${chain.name} Wallet Created`)
+      .send(
+        v2(
+          new Card()
+            .setColor(COLORS.danger)
+            .setAuthor(`${BRAND.name} | security`)
+            .setTitle(`New ${chain.name} wallet created`)
             .setDescription(
-              `Save this private key somewhere safe. It will not be shown again.\n\n` +
-                `\`\`\`\n${result.newPrivateKey}\n\`\`\`\n` +
-                `**Never share this with anyone.** Use \`${PREFIX}privatekey ${chainId}\` to export it again.`,
+              "Save this private key somewhere safe. It will not be shown again.",
             )
-            .setFooter({ text: "Keep this secret — Hodlr" }),
-        ],
-      })
+            .addFields(
+              {
+                label: "Private key",
+                value: `\`\`\`\n${result.newPrivateKey}\n\`\`\``,
+              },
+              {
+                label: "Warning",
+                value: `**Never share this with anyone.** Use \`${PREFIX}privatekey ${chainId}\` to export it again.`,
+              },
+            )
+            .setFooter(`Keep this secret | ${BRAND.name}`),
+        ),
+      )
       .catch(() => {});
   }
 }
@@ -731,7 +820,10 @@ async function handleDepositFlow(message: Message, args: string[]): Promise<void
 // WITHDRAW — core flow (used by $wallet withdraw and $withdraw alias)
 // ---------------------------------------------------------------------------
 
-async function handleWithdrawFlow(message: Message, args: string[]): Promise<void> {
+async function handleWithdrawFlow(
+  message: Message,
+  args: string[],
+): Promise<void> {
   if (await isRateLimited(message, "withdraw")) return;
 
   const shouldRedirect = await redirectToDm(message);
@@ -739,61 +831,47 @@ async function handleWithdrawFlow(message: Message, args: string[]): Promise<voi
   const [chainArg, toAddress, amountStr, tokenRaw] = args;
 
   if (!chainArg || !toAddress || !amountStr || !tokenRaw) {
-    const errEmbed = errorEmbed(`Usage: \`${COMMAND_HELP.withdraw.usage}\``);
+    const errCard = errorCard(`Usage: \`${COMMAND_HELP.withdraw.usage}\``);
     if (shouldRedirect) {
-      await message.author.send({ embeds: [errEmbed] }).catch(() => {});
+      await message.author.send(v2(errCard)).catch(() => {});
     } else {
-      await message.reply({ embeds: [errEmbed] });
+      await message.reply(v2(errCard));
     }
     return;
   }
 
   const chainId = chainArg.toLowerCase();
   if (!CHAIN_IDS.includes(chainId)) {
-    const errEmbed = errorEmbed(
+    const errCard = errorCard(
       `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
     );
     if (shouldRedirect) {
-      await message.author.send({ embeds: [errEmbed] }).catch(() => {});
+      await message.author.send(v2(errCard)).catch(() => {});
     } else {
-      await message.reply({ embeds: [errEmbed] });
+      await message.reply(v2(errCard));
     }
     return;
   }
 
   const chain = getChain(chainId);
 
-  if (chain.type === "solana") {
-    try {
-      new PublicKey(toAddress);
-    } catch {
-      const errEmbed = errorEmbed("Invalid Solana address");
-      if (shouldRedirect) {
-        await message.author.send({ embeds: [errEmbed] }).catch(() => {});
-      } else {
-        await message.reply({ embeds: [errEmbed] });
-      }
-      return;
+  if (!isValidAddress(chainId, toAddress)) {
+    const errCard = errorCard(addressValidationError(chainId));
+    if (shouldRedirect) {
+      await message.author.send(v2(errCard)).catch(() => {});
+    } else {
+      await message.reply(v2(errCard));
     }
-  } else {
-    if (!ethers.isAddress(toAddress)) {
-      const errEmbed = errorEmbed("Invalid EVM address");
-      if (shouldRedirect) {
-        await message.author.send({ embeds: [errEmbed] }).catch(() => {});
-      } else {
-        await message.reply({ embeds: [errEmbed] });
-      }
-      return;
-    }
+    return;
   }
 
   const amount = parseFloat(amountStr);
   if (isNaN(amount) || amount <= 0) {
-    const errEmbed = errorEmbed("Invalid amount");
+    const errCard = errorCard("Invalid amount");
     if (shouldRedirect) {
-      await message.author.send({ embeds: [errEmbed] }).catch(() => {});
+      await message.author.send(v2(errCard)).catch(() => {});
     } else {
-      await message.reply({ embeds: [errEmbed] });
+      await message.reply(v2(errCard));
     }
     return;
   }
@@ -807,11 +885,13 @@ async function handleWithdrawFlow(message: Message, args: string[]): Promise<voi
   if (tokenSymbol !== chain.nativeToken) {
     const tokenInfo = findToken(tokenSymbol, chainId);
     if (!tokenInfo) {
-      const errEmbed = errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`);
+      const errCard = errorCard(
+        `Token ${tokenSymbol} not found on ${chain.name}`,
+      );
       if (shouldRedirect) {
-        await message.author.send({ embeds: [errEmbed] }).catch(() => {});
+        await message.author.send(v2(errCard)).catch(() => {});
       } else {
-        await message.reply({ embeds: [errEmbed] });
+        await message.reply(v2(errCard));
       }
       return;
     }
@@ -820,12 +900,16 @@ async function handleWithdrawFlow(message: Message, args: string[]): Promise<voi
   }
 
   // Send "processing" notice
-  const processingEmbed = brandEmbed()
-    .setTitle(`${EMOJIS.loading} Processing Withdrawal…`)
-    .setDescription("Broadcasting your transaction to the network. Please wait.");
+  const processingCard = brandCard()
+    .setTitle("Processing withdrawal")
+    .setDescription(
+      "Broadcasting your transaction to the network. Please wait.",
+    );
   let processingMsg: import("discord.js").Message | null = null;
   if (shouldRedirect) {
-    processingMsg = await message.author.send({ embeds: [processingEmbed] }).catch(() => null);
+    processingMsg = await message.author
+      .send(v2(processingCard))
+      .catch(() => null);
   }
 
   const rawAmount = parseTokenAmount(amountStr, decimals).toString();
@@ -845,18 +929,18 @@ async function handleWithdrawFlow(message: Message, args: string[]): Promise<voi
   }
 
   if (!result.success) {
-    const errEmbed = errorEmbed(result.error!);
+    const errCard = errorCard(result.error!);
     if (shouldRedirect) {
-      await message.author.send({ embeds: [errEmbed] }).catch(() => {});
+      await message.author.send(v2(errCard)).catch(() => {});
     } else {
-      await message.reply({ embeds: [errEmbed] });
+      await message.reply(v2(errCard));
     }
     return;
   }
 
   recordUsage(message.author.id, "withdraw");
 
-  const resultEmbed = withdrawEmbed({
+  const resultCard = withdrawCard({
     chainId,
     txHash: result.txHash!,
     amount: rawAmount,
@@ -868,19 +952,25 @@ async function handleWithdrawFlow(message: Message, args: string[]): Promise<voi
 
   if (shouldRedirect) {
     await message.author
-      .send({ embeds: [resultEmbed], components: [withdrawActionRow()] })
+      .send(v2(resultCard, withdrawActionRow()))
       .catch(() => {});
   } else {
-    await message.reply({ embeds: [resultEmbed], components: [withdrawActionRow()] });
+    await message.reply(v2(resultCard, withdrawActionRow()));
   }
 }
 
 // Top-level aliases
-async function handleDepositAlias(message: Message, args: string[]): Promise<void> {
+async function handleDepositAlias(
+  message: Message,
+  args: string[],
+): Promise<void> {
   return handleDepositFlow(message, args);
 }
 
-async function handleWithdrawAlias(message: Message, args: string[]): Promise<void> {
+async function handleWithdrawAlias(
+  message: Message,
+  args: string[],
+): Promise<void> {
   return handleWithdrawFlow(message, args);
 }
 
@@ -893,13 +983,13 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
 
   const [amountStr, tokenRaw, chainArg] = args;
   if (!amountStr || !tokenRaw) {
-    await message.reply({ embeds: [errorEmbed(`Usage: \`${COMMAND_HELP.rain.usage}\``)] });
+    await message.reply(v2(errorCard(`Usage: \`${COMMAND_HELP.rain.usage}\``)));
     return;
   }
 
   const amount = parseFloat(amountStr);
   if (isNaN(amount) || amount <= 0) {
-    await message.reply({ embeds: [errorEmbed("Invalid amount")] });
+    await message.reply(v2(errorCard("Invalid amount")));
     return;
   }
 
@@ -907,15 +997,21 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
   const chainId = chainArg?.toLowerCase() || "ethereum";
 
   if (!CHAIN_IDS.includes(chainId)) {
-    await message.reply({
-      embeds: [errorEmbed(`Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`)],
-    });
+    await message.reply(
+      v2(
+        errorCard(
+          `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+        ),
+      ),
+    );
     return;
   }
 
   const guild = message.guild;
   if (!guild) {
-    await message.reply({ embeds: [errorEmbed("This command can only be used in servers")] });
+    await message.reply(
+      v2(errorCard("This command can only be used in servers")),
+    );
     return;
   }
 
@@ -928,9 +1024,9 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
   if (tokenSymbol !== chain.nativeToken) {
     const tokenInfo = findToken(tokenSymbol, chainId);
     if (!tokenInfo) {
-      await message.reply({
-        embeds: [errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`)],
-      });
+      await message.reply(
+        v2(errorCard(`Token ${tokenSymbol} not found on ${chain.name}`)),
+      );
       return;
     }
     token = tokenInfo.contractAddress;
@@ -944,7 +1040,7 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
     .slice(0, LIMITS.maxRainRecipients);
 
   if (eligible.length === 0) {
-    await message.reply({ embeds: [errorEmbed("No eligible recipients")] });
+    await message.reply(v2(errorCard("No eligible recipients")));
     return;
   }
 
@@ -960,19 +1056,18 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
   );
 
   if (!result.success) {
-    await message.reply({ embeds: [errorEmbed(result.error!)] });
+    await message.reply(v2(errorCard(result.error!)));
     return;
   }
 
   recordUsage(message.author.id, "rain");
 
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
   const formattedTotal = formatTokenAmount(result.totalAmount, decimals);
   const formattedPer = formatTokenAmount(result.perUser, decimals);
 
-  await message.reply({
-    embeds: [
-      rainEmbed({
+  await message.reply(
+    v2(
+      rainCard({
         senderTag: message.author.displayName,
         totalAmount: result.totalAmount,
         perUser: result.perUser,
@@ -982,32 +1077,34 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
         chainId,
         isTestnet,
       }),
-    ],
-  });
+    ),
+  );
 
   // Log to guild channel
   logToChannel(message.guild?.id, [
-    brandEmbed()
-      .setColor(0x00aaff)
-      .setTitle("🌧️ Rain")
+    brandCard()
+      .setColor(COLORS.info)
+      .setTitle("Rain")
       .setDescription(
-        `<@${message.author.id}> rained **${formattedTotal} ${tokenSymbol}** (${formattedPer} each) on ${chain.emoji} ${chain.name}`,
+        `<@${message.author.id}> rained **${formattedTotal} ${tokenSymbol}** (${formattedPer} each) on ${chain.name}`,
       )
-      .addFields({ name: "Recipients", value: `${result.recipients}`, inline: true })
-      .setFooter({ text: networkLabel }),
+      .addFields({ label: "Recipients", value: `${result.recipients}` })
+      .setFooter(`${BRAND.name} | ${chain.name} | ${networkName(isTestnet)}`),
   ]).catch(() => {});
 
   // DM each recipient
   if (result.recipientIds) {
     for (const recipientId of result.recipientIds) {
       dmUserIfEnabled(recipientId, [
-        brandEmbed()
-          .setColor(0x00aaff)
-          .setTitle("🌧️ You were rained on!")
+        brandCard()
+          .setColor(COLORS.info)
+          .setTitle("You were rained on")
           .setDescription(
-            `<@${message.author.id}> rained **${formattedPer} ${tokenSymbol}** on ${chain.emoji} **${chain.name}** ${networkLabel}`,
+            `<@${message.author.id}> rained **${formattedPer} ${tokenSymbol}** on **${chain.name}** (${networkName(isTestnet)})`,
           )
-          .setFooter({ text: `Use ${PREFIX}balance to check your balance · Hodlr` }),
+          .setFooter(
+            `Use ${PREFIX}balance to check your balance | ${BRAND.name}`,
+          ),
       ]).catch(() => {});
     }
   }
@@ -1035,26 +1132,30 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
   }
 
   if (!amountStr || !tokenRaw || !slotsStr) {
-    await message.reply({ embeds: [errorEmbed(`Usage: \`${COMMAND_HELP.airdrop.usage}\``)] });
+    await message.reply(
+      v2(errorCard(`Usage: \`${COMMAND_HELP.airdrop.usage}\``)),
+    );
     return;
   }
 
   if (!message.guild) {
-    await message.reply({ embeds: [errorEmbed("This command can only be used in servers")] });
+    await message.reply(
+      v2(errorCard("This command can only be used in servers")),
+    );
     return;
   }
 
   const amount = parseFloat(amountStr);
   if (isNaN(amount) || amount <= 0) {
-    await message.reply({ embeds: [errorEmbed("Invalid amount")] });
+    await message.reply(v2(errorCard("Invalid amount")));
     return;
   }
 
   const slots = parseInt(slotsStr, 10);
   if (isNaN(slots) || slots < 1 || slots > LIMITS.maxAirdropSlots) {
-    await message.reply({
-      embeds: [errorEmbed(`Slots must be between 1 and ${LIMITS.maxAirdropSlots}`)],
-    });
+    await message.reply(
+      v2(errorCard(`Slots must be between 1 and ${LIMITS.maxAirdropSlots}`)),
+    );
     return;
   }
 
@@ -1062,9 +1163,13 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
   const chainId = chainArg?.toLowerCase() || "ethereum";
 
   if (!CHAIN_IDS.includes(chainId)) {
-    await message.reply({
-      embeds: [errorEmbed(`Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`)],
-    });
+    await message.reply(
+      v2(
+        errorCard(
+          `Unknown chain \`${chainId}\`. Valid: ${CHAIN_IDS.join(", ")}`,
+        ),
+      ),
+    );
     return;
   }
 
@@ -1077,9 +1182,9 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
   if (tokenSymbol !== chain.nativeToken) {
     const tokenInfo = findToken(tokenSymbol, chainId);
     if (!tokenInfo) {
-      await message.reply({
-        embeds: [errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`)],
-      });
+      await message.reply(
+        v2(errorCard(`Token ${tokenSymbol} not found on ${chain.name}`)),
+      );
       return;
     }
     token = tokenInfo.contractAddress;
@@ -1100,17 +1205,19 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
   );
 
   if (!result.success) {
-    await message.reply({ embeds: [errorEmbed(result.error!)] });
+    await message.reply(v2(errorCard(result.error!)));
     return;
   }
 
   recordUsage(message.author.id, "airdrop");
 
-  const expiresAt = new Date(Date.now() + LIMITS.airdropExpiryMinutes * 60 * 1000);
+  const expiresAt = new Date(
+    Date.now() + LIMITS.airdropExpiryMinutes * 60 * 1000,
+  );
 
-  const sentMsg = await message.reply({
-    embeds: [
-      airdropEmbed({
+  const sentMsg = await message.reply(
+    v2(
+      airdropCard({
         creatorTag: message.author.displayName,
         totalAmount: result.totalAmount,
         perClaim: result.perClaim,
@@ -1121,24 +1228,22 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
         chainId,
         isTestnet,
         expiresAt,
-      }),
-    ],
-    components: [airdropClaimButton(result.airdropId!)],
-  });
+      }).addActionRow(airdropClaimButton(result.airdropId!)),
+    ),
+  );
 
   await airdropRepo.updateAirdropMessage(result.airdropId!, sentMsg.id);
 
   // Log to guild channel
-  const airdropNetworkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
   logToChannel(message.guild?.id, [
-    brandEmbed()
-      .setColor(0xf5a623)
-      .setTitle("🪂 Airdrop Started")
+    brandCard()
+      .setColor(COLORS.warning)
+      .setTitle("Airdrop started")
       .setDescription(
-        `<@${message.author.id}> started an airdrop of **${formatTokenAmount(result.totalAmount, decimals)} ${tokenSymbol}** on ${chain.emoji} ${chain.name}`,
+        `<@${message.author.id}> started an airdrop of **${formatTokenAmount(result.totalAmount, decimals)} ${tokenSymbol}** on ${chain.name}`,
       )
-      .addFields({ name: "Slots", value: `${result.maxClaims}`, inline: true })
-      .setFooter({ text: airdropNetworkLabel }),
+      .addFields({ label: "Slots", value: `${result.maxClaims}` })
+      .setFooter(`${BRAND.name} | ${chain.name} | ${networkName(isTestnet)}`),
   ]).catch(() => {});
 
   const collector = sentMsg.createMessageComponentCollector({
@@ -1148,65 +1253,89 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
 
   collector.on("collect", async (btnInteraction: ButtonInteraction) => {
     if (!btnInteraction.customId.startsWith("airdrop_claim:")) return;
-    await btnInteraction.deferReply({ ephemeral: true });
+    await btnInteraction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const claimResult = await claimAirdrop(result.airdropId!, btnInteraction.user.id, isTestnet);
+    const claimResult = await claimAirdrop(
+      result.airdropId!,
+      btnInteraction.user.id,
+      isTestnet,
+    );
 
     if (!claimResult.success) {
-      await btnInteraction.editReply({ embeds: [errorEmbed(claimResult.error!)] });
+      await btnInteraction.editReply(v2(errorCard(claimResult.error!)));
       return;
     }
 
     const claimedFormatted = formatTokenAmount(claimResult.amount!, decimals);
-    await btnInteraction.editReply({
-      embeds: [
-        successEmbed(
-          "Airdrop Claimed!",
-          `You received **${claimedFormatted} ${tokenSymbol}** ${chain.emoji}`,
+    await btnInteraction.editReply(
+      v2Edit(
+        successCard(
+          "Airdrop claimed",
+          `You received **${claimedFormatted} ${tokenSymbol}** on **${chain.name}**.`,
         ),
-      ],
-    });
+      ),
+    );
 
     // DM the claimer if they have notifications on
     dmUserIfEnabled(btnInteraction.user.id, [
-      brandEmbed()
-        .setColor(0x00ff88)
-        .setTitle("🪂 Airdrop Claimed!")
+      brandCard()
+        .setColor(COLORS.success)
+        .setTitle("Airdrop claimed")
         .setDescription(
-          `You claimed **${claimedFormatted} ${tokenSymbol}** from an airdrop by **${message.author.displayName}** on ${chain.emoji} **${chain.name}**`,
+          `You claimed **${claimedFormatted} ${tokenSymbol}** from an airdrop by **${message.author.displayName}** on **${chain.name}**`,
         )
-        .setFooter({ text: `Use ${PREFIX}balance to check your balance · Hodlr` }),
+        .setFooter(
+          `Use ${PREFIX}balance to check your balance | ${BRAND.name}`,
+        ),
     ]).catch(() => {});
 
-    // Update the airdrop embed with new claim count
+    // Update the airdrop card with new claim count
     const airdrop = await airdropRepo.getAirdrop(result.airdropId!);
     if (airdrop) {
       const claimCount = airdrop.claims.length;
-      await sentMsg
-        .edit({
-          embeds: [
-            airdropEmbed({
-              creatorTag: message.author.displayName,
-              totalAmount: result.totalAmount,
-              perClaim: result.perClaim,
-              decimals,
-              tokenSymbol,
-              maxClaims: result.maxClaims,
-              currentClaims: claimCount,
-              chainId,
-              isTestnet,
-              expiresAt,
-            }),
-          ],
-          components:
-            claimCount >= result.maxClaims ? [] : [airdropClaimButton(result.airdropId!)],
-        })
-        .catch(() => {});
+      const refreshed = airdropCard({
+        creatorTag: message.author.displayName,
+        totalAmount: result.totalAmount,
+        perClaim: result.perClaim,
+        decimals,
+        tokenSymbol,
+        maxClaims: result.maxClaims,
+        currentClaims: claimCount,
+        chainId,
+        isTestnet,
+        expiresAt,
+        closed: claimCount >= result.maxClaims,
+      });
+
+      if (claimCount < result.maxClaims) {
+        refreshed.addActionRow(airdropClaimButton(result.airdropId!));
+      }
+
+      await sentMsg.edit(v2Edit(refreshed)).catch(() => {});
     }
   });
 
   collector.on("end", async () => {
-    await sentMsg.edit({ components: [] }).catch(() => {});
+    const finalAirdrop = await airdropRepo
+      .getAirdrop(result.airdropId!)
+      .catch(() => null);
+    const claimCount = finalAirdrop?.claims.length ?? 0;
+
+    const closedCard = airdropCard({
+      creatorTag: message.author.displayName,
+      totalAmount: result.totalAmount,
+      perClaim: result.perClaim,
+      decimals,
+      tokenSymbol,
+      maxClaims: result.maxClaims,
+      currentClaims: claimCount,
+      chainId,
+      isTestnet,
+      expiresAt,
+      closed: true,
+    });
+
+    await sentMsg.edit(v2Edit(closedCard)).catch(() => {});
   });
 }
 
@@ -1214,23 +1343,49 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
 // LEADERBOARD
 // ---------------------------------------------------------------------------
 
-async function handleLeaderboard(message: Message, args: string[]): Promise<void> {
+async function handleLeaderboard(
+  message: Message,
+  args: string[],
+): Promise<void> {
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
 
   // Parse args: optional token symbol, optional "tips" mode
   // e.g. $leaderboard | $leaderboard tips | $leaderboard eth | $leaderboard eth tips
-  const KNOWN_TOKENS = new Set(["ETH", "SOL", "AVAX", "POL", "MATIC", "ARB", "OP", "USDC", "USDT", "DAI", "LINK", "WETH", "BTC"]);
+  const KNOWN_TOKENS = new Set([
+    "ETH",
+    "SOL",
+    "AVAX",
+    "POL",
+    "MATIC",
+    "ARB",
+    "OP",
+    "USDC",
+    "USDT",
+    "DAI",
+    "LINK",
+    "WETH",
+    "BTC",
+  ]);
   let tokenFilter: string | null = null;
   let tipsMode = false;
   let limit = 10;
 
   for (const arg of args) {
     const upper = arg.toUpperCase();
-    if (upper === "TIPS") { tipsMode = true; continue; }
-    if (KNOWN_TOKENS.has(upper)) { tokenFilter = upper; continue; }
+    if (upper === "TIPS") {
+      tipsMode = true;
+      continue;
+    }
+    if (KNOWN_TOKENS.has(upper)) {
+      tokenFilter = upper;
+      continue;
+    }
     const parsed = parseInt(arg, 10);
-    if (!isNaN(parsed) && parsed > 0) { limit = Math.min(parsed, 25); continue; }
+    if (!isNaN(parsed) && parsed > 0) {
+      limit = Math.min(parsed, 25);
+      continue;
+    }
   }
 
   let entries = tipsMode
@@ -1274,81 +1429,68 @@ async function handleLeaderboard(message: Message, args: string[]): Promise<void
   // Re-rank after filtering
   entries = entries.map((e, i) => ({ ...e, rank: i + 1 }));
 
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
   const filterLabel = tokenFilter ? `${tokenFilter} only` : "all tokens";
   const modeLabel = tipsMode ? "tip count" : "USD sent";
-  const subtitle = `${networkLabel} · ${filterLabel} · sorted by ${modeLabel}`;
-
-  if (entries.length === 0) {
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`${EMOJIS.leaderboard} Leaderboard`)
-          .setDescription(`No tips recorded yet.\n${subtitle}`),
-      ],
-    });
-    return;
-  }
+  const subtitle = `${filterLabel} | sorted by ${modeLabel}`;
 
   const lines = entries.map((e) => {
-    const medal = MEDALS[e.rank - 1] || `**#${e.rank}**`;
+    const rank = `**#${e.rank}**`;
     if (tipsMode) {
-      return `${medal} <@${e.discordId}>  **${e.totalTips}** tips  *(${e.totalAmount})*`;
+      return `${rank} <@${e.discordId}> | **${e.totalTips}** tips | ${e.totalAmount}`;
     }
-    return `${medal} <@${e.discordId}>  **${e.totalAmount}**  *(${e.totalTips} tips)*`;
+    return `${rank} <@${e.discordId}> | **${e.totalAmount}** | ${e.totalTips} tips`;
   });
 
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.leaderboard} Top Tippers`)
-        .setDescription(lines.join("\n"))
-        .setFooter({ text: subtitle }),
-    ],
-  });
+  await message.reply(v2(leaderboardCard({ lines, subtitle, isTestnet })));
 }
 
 // ---------------------------------------------------------------------------
-// HODLR overview
+// CRYPLY overview
 // ---------------------------------------------------------------------------
 
-async function handleHodlr(message: Message): Promise<void> {
+async function handleCryply(message: Message): Promise<void> {
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
 
   // Fetch stats
   const { prisma } = await import("../../database/client.js");
   const [userCount, walletCount, mainnetTxns, testnetTxns] = await Promise.all([
     prisma.user.count(),
     prisma.wallet.count(),
-    prisma.transaction.count({ where: { isTestnet: false, status: "completed" } }),
-    prisma.transaction.count({ where: { isTestnet: true, status: "completed" } }),
+    prisma.transaction.count({
+      where: { isTestnet: false, status: "completed" },
+    }),
+    prisma.transaction.count({
+      where: { isTestnet: true, status: "completed" },
+    }),
   ]);
 
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${BRAND.name}`)
+  await message.reply(
+    v2(
+      brandCard()
+        .setTitle(BRAND.name)
         .setDescription(
-          `Instant crypto tipping across 8 chains.\n\n` +
-            `**Your network:** ${networkLabel}\n` +
-            `Type \`${PREFIX}network mainnet\` or \`${PREFIX}network testnet\` to switch.`,
+          `Instant crypto tipping across 10 chains.\n\n` +
+            `**Your network:** ${networkName(isTestnet)}\n` +
+            `Use \`${PREFIX}network mainnet\` or \`${PREFIX}network testnet\` to switch.`,
         )
         .addFields(
-          { name: "👥 Users", value: `**${userCount.toLocaleString()}**`, inline: true },
-          { name: "👛 Wallets", value: `**${walletCount.toLocaleString()}**`, inline: true },
-          { name: "📦 Transactions", value: `**${(mainnetTxns + testnetTxns).toLocaleString()}**`, inline: true },
+          { label: "Users", value: `**${userCount.toLocaleString()}**` },
+          { label: "Wallets", value: `**${walletCount.toLocaleString()}**` },
           {
-            name: "Chains",
-            value: "ETH · Polygon · Arbitrum · Optimism · Base · zkSync · Avalanche · Solana",
-            inline: false,
+            label: "Transactions",
+            value: `**${(mainnetTxns + testnetTxns).toLocaleString()}**`,
+          },
+          {
+            label: "Chains",
+            value: CHAIN_IDS.map((id) => getChain(id).name).join(" | "),
           },
         )
-        .setFooter({ text: `${BRAND.name} · Use ${PREFIX}help for all commands` }),
-    ],
-    components: [hodlrMenuRow1(), hodlrMenuRow2()],
-  });
+        .setFooter(`${BRAND.name} | use ${PREFIX}help for all commands`),
+      cryplyMenuRow1(),
+      cryplyMenuRow2(),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1358,103 +1500,98 @@ async function handleHodlr(message: Message): Promise<void> {
 async function handleConfig(message: Message): Promise<void> {
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
 
   const dmEnabled = await userRepo.isDmEnabled(message.author.id);
 
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`⚙️ Your Settings`)
-        .addFields(
-          { name: "Network", value: networkLabel, inline: true },
-          { name: "DM Notifications", value: dmEnabled ? "On" : "Off", inline: true },
-          { name: "User ID", value: `\`${message.author.id}\``, inline: false },
-          {
-            name: "Commands",
-            value:
-              `\`${PREFIX}network mainnet|testnet\` — switch network\n` +
-              `\`${PREFIX}notifications on|off\` — toggle DM notifications\n` +
-              `\`${PREFIX}privatekey <chain>\` — export private key`,
-            inline: false,
-          },
-        )
-        .setFooter({ text: `Hodlr` }),
-    ],
-  });
+  await message.reply(
+    v2(
+      settingsCard({
+        network: networkName(isTestnet),
+        dmEnabled,
+        userId: message.author.id,
+        prefix: PREFIX,
+      }),
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
 // NOTIFICATIONS — opt-in/out for DMs
 // ---------------------------------------------------------------------------
 
-async function handleNotifications(message: Message, args: string[]): Promise<void> {
+async function handleNotifications(
+  message: Message,
+  args: string[],
+): Promise<void> {
   const mode = args[0]?.toLowerCase();
 
   if (!mode) {
     const enabled = await userRepo.isDmEnabled(message.author.id);
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setTitle("🔔 DM Notifications")
+    await message.reply(
+      v2(
+        brandCard()
+          .setTitle("DM notifications")
           .setDescription(
             `DM notifications are currently **${enabled ? "on" : "off"}**.\n` +
               `Use \`${PREFIX}notifications on\` or \`${PREFIX}notifications off\` to change this.`,
           ),
-      ],
-    });
+      ),
+    );
     return;
   }
 
   if (mode !== "on" && mode !== "off") {
-    await message.reply({ embeds: [errorEmbed("Use `on` or `off`")] });
+    await message.reply(v2(errorCard("Use `on` or `off`")));
     return;
   }
 
   const enabled = mode === "on";
   await userRepo.setDmEnabled(message.author.id, enabled);
 
-  await message.reply({
-    embeds: [
-      successEmbed(
-        "Notifications Updated",
+  await message.reply(
+    v2(
+      successCard(
+        "Notifications updated",
         enabled
           ? "DM notifications are now **on**. You will be notified when you receive tips, rain, airdrops, and deposits."
           : "DM notifications are now **off**. You will no longer receive DM alerts.",
       ),
-    ],
-  });
+    ),
+  );
 }
 
 // ---------------------------------------------------------------------------
 // PRIVATE KEY — export wallet private key (DM only, CONFIRM required)
 // ---------------------------------------------------------------------------
 
-async function handlePrivateKey(message: Message, args: string[]): Promise<void> {
+async function handlePrivateKey(
+  message: Message,
+  args: string[],
+): Promise<void> {
   if (await isRateLimited(message, "privatekey")) return;
 
   // Must be used in DMs
   if (message.guild) {
-    await message.reply({
-      embeds: [
-        brandEmbed()
-          .setColor(0xf5a623)
-          .setTitle("🔒 Private Key Export")
-          .setDescription("For your security, this command can only be used in DMs.\nSend me a DM and try again."),
-      ],
-    });
+    await message.reply(
+      v2(
+        warnCard(
+          "Private key export",
+          "For your security, this command can only be used in DMs.\nSend me a DM and try again.",
+        ),
+      ),
+    );
     return;
   }
 
   const chainArg = args[0]?.toLowerCase();
   if (!chainArg || !CHAIN_IDS.includes(chainArg)) {
-    await message.reply({
-      embeds: [
-        errorEmbed(
+    await message.reply(
+      v2(
+        errorCard(
           `Specify a valid chain.\nUsage: \`${COMMAND_HELP.privatekey.usage}\`\nValid chains: ${CHAIN_IDS.join(", ")}`,
         ),
-      ],
-    });
+      ),
+    );
     return;
   }
 
@@ -1463,25 +1600,31 @@ async function handlePrivateKey(message: Message, args: string[]): Promise<void>
   const chain = getChain(chainArg);
 
   // Confirmation step
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setColor(0xff4444)
-        .setTitle("⚠️ Confirm Private Key Export")
+  await message.reply(
+    v2(
+      brandCard()
+        .setColor(COLORS.danger)
+        .setTitle("Confirm private key export")
         .setDescription(
-          `You are about to export your **${chain.emoji} ${chain.name}** private key.\n\n` +
+          `You are about to export your **${chain.name}** private key.\n\n` +
             `**Never share your private key with anyone.**\n` +
             `Anyone with your private key has full control of your wallet.\n\n` +
             `Type \`CONFIRM\` within 60 seconds to proceed.`,
         ),
-    ],
-  });
+    ),
+  );
 
   // Wait for CONFIRM message
   let confirmed = false;
-  if (message.channel.isTextBased() && !message.channel.isThread() && "awaitMessages" in message.channel) {
+  if (
+    message.channel.isTextBased() &&
+    !message.channel.isThread() &&
+    "awaitMessages" in message.channel
+  ) {
     try {
-      const collected = await (message.channel as import("discord.js").DMChannel).awaitMessages({
+      const collected = await (
+        message.channel as import("discord.js").DMChannel
+      ).awaitMessages({
         filter: (m: import("discord.js").Message) =>
           m.author.id === message.author.id && m.content === "CONFIRM",
         max: 1,
@@ -1495,17 +1638,25 @@ async function handlePrivateKey(message: Message, args: string[]): Promise<void>
   }
 
   if (!confirmed) {
-    await message.reply({
-      embeds: [errorEmbed("Timed out or no confirmation received. Export cancelled.")],
-    });
+    await message.reply(
+      v2(errorCard("Timed out or no confirmation received. Export cancelled.")),
+    );
     return;
   }
 
-  const wallet = await getWalletForChainByDiscordId(message.author.id, chainArg, isTestnet);
+  const wallet = await getWalletForChainByDiscordId(
+    message.author.id,
+    chainArg,
+    isTestnet,
+  );
   if (!wallet) {
-    await message.reply({
-      embeds: [errorEmbed(`No ${chain.name} wallet found. Use \`${PREFIX}deposit ${chainArg}\` to create one.`)],
-    });
+    await message.reply(
+      v2(
+        errorCard(
+          `No ${chain.name} wallet found. Use \`${PREFIX}deposit ${chainArg}\` to create one.`,
+        ),
+      ),
+    );
     return;
   }
 
@@ -1520,19 +1671,22 @@ async function handlePrivateKey(message: Message, args: string[]): Promise<void>
     extra: { network: isTestnet ? "testnet" : "mainnet" },
   });
 
-  await message.reply({
-    embeds: [
-      brandEmbed()
-        .setColor(0xff4444)
-        .setTitle(`🔑 ${chain.emoji} ${chain.name} Private Key`)
-        .setDescription(
-          `\`\`\`\n${pk}\n\`\`\`\n` +
-            `**Delete this message after saving your key.**\n` +
-            `Never share this with anyone. Hodlr support will never ask for it.`,
+  await message.reply(
+    v2(
+      new Card()
+        .setColor(COLORS.danger)
+        .setAuthor(`${BRAND.name} | security`)
+        .setTitle(`${chain.name} private key`)
+        .addFields(
+          { label: "Private key", value: `\`\`\`\n${pk}\n\`\`\`` },
+          {
+            label: "Warning",
+            value: `**Delete this message after saving your key.** ${BRAND.supportNote}`,
+          },
         )
-        .setFooter({ text: "Keep this secret — Hodlr" }),
-    ],
-  });
+        .setFooter(`Keep this secret | ${BRAND.name}`),
+    ),
+  );
 }
 
 // Helper used by handlePrivateKey
@@ -1543,8 +1697,129 @@ async function getWalletForChainByDiscordId(
 ) {
   const user = await userRepo.getUser(discordId);
   if (!user) return null;
-  const { prisma } = await import("../../database/client.js");
   return prisma.wallet.findUnique({
-    where: { userId_chain_isTestnet: { userId: user.id, chain: chainId, isTestnet } },
+    where: {
+      userId_chain_isTestnet: { userId: user.id, chain: chainId, isTestnet },
+    },
   });
+}
+
+// ---------------------------------------------------------------------------
+// CONVERT / PRICES / GAS / STATS / INVITE
+// ---------------------------------------------------------------------------
+
+async function handleConvert(message: Message, args: string[]): Promise<void> {
+  const [amountArg, from, to] = args;
+
+  if (!amountArg || !from || !to) {
+    await message.reply(
+      v2(errorCard(`Usage: \`${COMMAND_HELP.convert.usage}\``)),
+    );
+    return;
+  }
+
+  const amount = Number(amountArg);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    await message.reply(v2(errorCard("Amount must be a positive number.")));
+    return;
+  }
+
+  const result = await convertAmount(amount, from, to);
+  if (!result.ok) {
+    await message.reply(v2(errorCard(result.error ?? "Conversion failed.")));
+    return;
+  }
+
+  await message.reply(
+    v2(
+      convertCard({
+        amount: result.amount,
+        from: result.from,
+        to: result.to,
+        result: result.result!,
+        rate: result.rate!,
+      }),
+    ),
+  );
+}
+
+async function handlePrices(message: Message, args: string[]): Promise<void> {
+  const symbols =
+    args.length > 0
+      ? args.map((symbol) => symbol.toUpperCase()).slice(0, 10)
+      : ["BTC", "ETH", "SOL", "LTC", "TRX", "POL"];
+
+  const prices = await getPrices(symbols);
+  if (prices.size === 0) {
+    await message.reply(
+      v2(errorCard("Price data is unavailable right now. Try again shortly.")),
+    );
+    return;
+  }
+
+  const rows = symbols
+    .filter((symbol) => prices.has(symbol))
+    .map((symbol) => {
+      const info = prices.get(symbol)!;
+      const price =
+        info.price >= 1
+          ? `$${info.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+          : `$${info.price.toLocaleString("en-US", { maximumFractionDigits: 8 })}`;
+      return {
+        symbol,
+        price,
+        change: `${info.change24h >= 0 ? "+" : ""}${info.change24h.toFixed(2)}%`,
+      };
+    });
+
+  await message.reply(v2(pricesCard({ rows })));
+}
+
+async function handleGas(message: Message): Promise<void> {
+  const network = await userRepo.getUserNetwork(message.author.id);
+  const isTestnet = network === "testnet";
+  const rows = await getNetworkFees(isTestnet);
+  await message.reply(v2(gasCard({ rows, isTestnet })));
+}
+
+async function handleStats(message: Message): Promise<void> {
+  const [users, wallets, transactions, tips] = await Promise.all([
+    prisma.user.count(),
+    prisma.wallet.count(),
+    prisma.transaction.count(),
+    prisma.transaction.count({ where: { type: "tip" } }),
+  ]);
+
+  const uptimeMs = activeClient?.uptime ?? 0;
+  const minutes = Math.floor(uptimeMs / 60_000);
+  const uptime =
+    minutes >= 1_440
+      ? `${Math.floor(minutes / 1_440)}d ${Math.floor((minutes % 1_440) / 60)}h`
+      : minutes >= 60
+        ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+        : `${minutes}m`;
+
+  await message.reply(
+    v2(
+      statsCard({
+        title: `${BRAND.name} stats`,
+        fields: [
+          { label: "Users", value: `**${users.toLocaleString()}**` },
+          { label: "Wallets", value: `**${wallets.toLocaleString()}**` },
+          {
+            label: "Transactions",
+            value: `**${transactions.toLocaleString()}**`,
+          },
+          { label: "Tips", value: `**${tips.toLocaleString()}**` },
+          { label: "Chains", value: `**${CHAIN_IDS.length}**` },
+          { label: "Uptime", value: uptime },
+        ],
+        footer: `${BRAND.name} | live from the database`,
+      }),
+    ),
+  );
+}
+
+async function handleInvite(message: Message): Promise<void> {
+  await message.reply(v2(inviteCard(buildInviteUrl(false))));
 }

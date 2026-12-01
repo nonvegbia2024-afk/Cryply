@@ -1,19 +1,30 @@
-import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
-import { ethers } from "ethers";
-import { PublicKey } from "@solana/web3.js";
+import {
+  MessageFlags,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
 import { getAllWallets, getOrCreateWallet } from "../../core/wallet.service.js";
 import { withdraw } from "../../core/withdraw.service.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
+import {
+  addressValidationError,
+  isValidAddress,
+} from "../../blockchain/address.js";
 import { findToken } from "../../blockchain/tokens.js";
 import { parseTokenAmount } from "../../utils/format.js";
-import { walletEmbed, withdrawEmbed, brandEmbed, errorEmbed } from "../components/embeds.js";
-import { EMOJIS } from "../../utils/constants.js";
+import {
+  walletsCard,
+  depositCard,
+  withdrawCard,
+  errorCard,
+} from "../components/cards.js";
+import { v2Edit } from "../components/ui.js";
 import type { BotCommand } from "../client.js";
 
 const data = new SlashCommandBuilder()
   .setName("wallet")
-  .setDescription("Manage your Hodlr wallets")
+  .setDescription("Manage your Cryply wallets")
   .addSubcommand((sub) =>
     sub.setName("view").setDescription("View all your wallet addresses"),
   )
@@ -26,7 +37,9 @@ const data = new SlashCommandBuilder()
           .setName("chain")
           .setDescription("The blockchain")
           .setRequired(true)
-          .addChoices(...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c }))),
+          .addChoices(
+            ...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c })),
+          ),
       ),
   )
   .addSubcommand((sub) =>
@@ -38,10 +51,15 @@ const data = new SlashCommandBuilder()
           .setName("chain")
           .setDescription("The blockchain")
           .setRequired(true)
-          .addChoices(...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c }))),
+          .addChoices(
+            ...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c })),
+          ),
       )
       .addStringOption((opt) =>
-        opt.setName("address").setDescription("Destination address").setRequired(true),
+        opt
+          .setName("address")
+          .setDescription("Destination address")
+          .setRequired(true),
       )
       .addNumberOption((opt) =>
         opt
@@ -58,8 +76,10 @@ const data = new SlashCommandBuilder()
       ),
   );
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  await interaction.deferReply({ ephemeral: true });
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
@@ -67,33 +87,38 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   if (sub === "view") {
     const wallets = await getAllWallets(interaction.user.id, isTestnet);
-    const embed = brandEmbed()
-      .setTitle(`${EMOJIS.wallet} Your Wallets`)
-      .setDescription(
-        `Network: ${isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`}`,
-      );
-
-    for (const w of wallets) {
-      const chain = getChain(w.chain);
-      embed.addFields({
-        name: `${chain.emoji} ${chain.name}`,
-        value: `\`${w.address}\``,
-        inline: false,
-      });
-    }
-
-    await interaction.editReply({ embeds: [embed] });
+    await interaction.editReply(
+      v2Edit(
+        walletsCard({
+          wallets: wallets.map(
+            (wallet: { chain: string; address: string }) => ({
+              chain: wallet.chain,
+              address: wallet.address,
+            }),
+          ),
+          isTestnet,
+        }),
+      ),
+    );
     return;
   }
 
   if (sub === "deposit") {
     const chainId = interaction.options.getString("chain", true);
-    const { address } = await getOrCreateWallet(interaction.user.id, chainId, isTestnet);
-    const embed = walletEmbed({ chain: chainId, address, isTestnet });
-    embed.setDescription(
-      `Send ${getChain(chainId).nativeToken} or tokens to this address to deposit.`,
+    const { address } = await getOrCreateWallet(
+      interaction.user.id,
+      chainId,
+      isTestnet,
     );
-    await interaction.editReply({ embeds: [embed] });
+    await interaction.editReply(
+      v2Edit(
+        depositCard({
+          chain: chainId,
+          address,
+          isTestnet,
+        }),
+      ),
+    );
     return;
   }
 
@@ -101,21 +126,16 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     const chainId = interaction.options.getString("chain", true);
     const toAddress = interaction.options.getString("address", true);
     const amount = interaction.options.getNumber("amount", true);
-    const tokenSymbol = interaction.options.getString("token", true).toUpperCase();
+    const tokenSymbol = interaction.options
+      .getString("token", true)
+      .toUpperCase();
     const chain = getChain(chainId);
 
-    if (chain.type === "solana") {
-      try {
-        new PublicKey(toAddress);
-      } catch {
-        await interaction.editReply({ embeds: [errorEmbed("Invalid Solana address")] });
-        return;
-      }
-    } else {
-      if (!ethers.isAddress(toAddress)) {
-        await interaction.editReply({ embeds: [errorEmbed("Invalid EVM address")] });
-        return;
-      }
+    if (!isValidAddress(chainId, toAddress)) {
+      await interaction.editReply(
+        v2Edit(errorCard(addressValidationError(chainId))),
+      );
+      return;
     }
 
     let token = "native";
@@ -123,9 +143,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     if (tokenSymbol !== chain.nativeToken) {
       const tokenInfo = findToken(tokenSymbol, chainId);
       if (!tokenInfo) {
-        await interaction.editReply({
-          embeds: [errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`)],
-        });
+        await interaction.editReply(
+          v2Edit(errorCard(`Token ${tokenSymbol} not found on ${chain.name}.`)),
+        );
         return;
       }
       token = tokenInfo.contractAddress;
@@ -145,13 +165,13 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     );
 
     if (!result.success) {
-      await interaction.editReply({ embeds: [errorEmbed(result.error!)] });
+      await interaction.editReply(v2Edit(errorCard(result.error!)));
       return;
     }
 
-    await interaction.editReply({
-      embeds: [
-        withdrawEmbed({
+    await interaction.editReply(
+      v2Edit(
+        withdrawCard({
           chainId,
           txHash: result.txHash!,
           amount: rawAmount,
@@ -160,8 +180,8 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
           toAddress,
           isTestnet,
         }),
-      ],
-    });
+      ),
+    );
   }
 }
 

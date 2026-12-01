@@ -2,18 +2,46 @@ import { PublicKey } from "@solana/web3.js";
 import * as walletRepo from "../database/repositories/wallet.repo.js";
 import * as txRepo from "../database/repositories/transaction.repo.js";
 import { prisma } from "../database/client.js";
-import { getChain, CHAIN_IDS, getExplorerTxUrl } from "../blockchain/chains.js";
+import {
+  getChain,
+  getExplorerTxUrl,
+  getSupportedChainIds,
+  requireNetwork,
+} from "../blockchain/chains.js";
 import { getAlchemy } from "../blockchain/alchemy.js";
 import { getSolanaConnection } from "../blockchain/solana.js";
-import { TXN_TYPES, LIMITS, SECURITY_LIMITS } from "../utils/constants.js";
+import {
+  getAddressTransactions,
+  txReceivedAmount,
+} from "../blockchain/utxo.js";
+import {
+  getTronTransfers,
+  getTronTrc20Transfers,
+  tronAddressToHex,
+} from "../blockchain/tron.js";
+import { getTokensForChain } from "../blockchain/tokens.js";
+import { TXN_TYPES, SECURITY_LIMITS } from "../utils/constants.js";
 import { formatTokenAmount } from "../utils/format.js";
 import { logger } from "../utils/logger.js";
 import { logSecurityEvent } from "../utils/security.js";
 import type { AlchemyWebhookEvent } from "../blockchain/webhooks.js";
 import { dmUser, logToAllChannels } from "../bot/notifications.js";
-import { brandEmbed } from "../bot/components/embeds.js";
+import { depositNoticeCard } from "../bot/components/cards.js";
 
 const lastProcessedBlock = new Map<string, string>();
+
+interface CreditParams {
+  userId: string;
+  chainId: string;
+  token: string;
+  tokenSymbol: string;
+  rawAmount: string;
+  decimals: number;
+  txHash: string;
+  isTestnet: boolean;
+  address: string;
+  source: string;
+}
 
 async function notifyDeposit(params: {
   userId: string;
@@ -30,39 +58,124 @@ async function notifyDeposit(params: {
   });
   if (!prismaUser) return;
 
-  const chain = getChain(params.chainId);
   const formatted = formatTokenAmount(params.rawAmount, params.decimals);
-  const txUrl = getExplorerTxUrl(params.chainId, params.txHash, params.isTestnet);
-  const networkLabel = params.isTestnet ? "🟡 Testnet" : "🟢 Mainnet";
+  const txUrl = getExplorerTxUrl(
+    params.chainId,
+    params.txHash,
+    params.isTestnet,
+  );
 
-  const embed = brandEmbed()
-    .setColor(0x00ff88)
-    .setTitle("📥 Deposit Confirmed")
-    .setDescription(
-      `Your deposit landed on ${chain.emoji} **${chain.name}**. Your balance has been updated.`,
-    )
-    .addFields(
-      { name: "💰 Amount", value: `\`${formatted} ${params.tokenSymbol}\``, inline: true },
-      { name: "⛓️ Chain", value: `${chain.emoji} ${chain.name}`, inline: true },
-      { name: "🌐 Network", value: networkLabel, inline: true },
-      { name: "🔗 Transaction", value: `[View on Explorer](${txUrl})`, inline: false },
-    )
-    .setFooter({ text: "Hodlr" });
-
-  await dmUser(prismaUser.discordId, [embed]);
+  await dmUser(prismaUser.discordId, [
+    depositNoticeCard({
+      formatted,
+      tokenSymbol: params.tokenSymbol,
+      chainId: params.chainId,
+      txUrl,
+      isTestnet: params.isTestnet,
+      forUser: true,
+    }),
+  ]);
 
   // Log to all configured guild log channels
-  const logEmbed = brandEmbed()
-    .setColor(0x00ff88)
-    .setTitle("📥 Deposit Received")
-    .setDescription(`<@${prismaUser.discordId}> deposited **${formatted} ${params.tokenSymbol}** on ${chain.emoji} ${chain.name}`)
-    .addFields(
-      { name: "Amount", value: `\`${formatted} ${params.tokenSymbol}\``, inline: true },
-      { name: "Chain", value: `${chain.emoji} ${chain.name}`, inline: true },
-      { name: "Transaction", value: `[Explorer](${txUrl})`, inline: true },
-    )
-    .setFooter({ text: networkLabel });
-  logToAllChannels([logEmbed]).catch(() => {});
+  logToAllChannels([
+    depositNoticeCard({
+      formatted,
+      tokenSymbol: params.tokenSymbol,
+      chainId: params.chainId,
+      txUrl,
+      isTestnet: params.isTestnet,
+      forUser: false,
+    }),
+  ]).catch(() => {});
+}
+
+/**
+ * Credits a detected on-chain deposit exactly once. Shared by the Alchemy
+ * webhook and every polling provider so dust limits, duplicate protection and
+ * notifications stay consistent across chains.
+ */
+async function creditDeposit(params: CreditParams): Promise<boolean> {
+  if (BigInt(params.rawAmount) <= 0n) return false;
+
+  const existing = await txRepo.findTransactionByTxHash({
+    txHash: params.txHash,
+    type: TXN_TYPES.DEPOSIT,
+    chain: params.chainId,
+    isTestnet: params.isTestnet,
+  });
+  if (existing) return false;
+
+  // Dust filter applies to native coins only: per-chain minimums are quoted in
+  // native units, so comparing token base units against them makes no sense.
+  if (params.token === "native") {
+    const minRaw = SECURITY_LIMITS.minDepositRaw[params.chainId];
+    if (minRaw && BigInt(params.rawAmount) < BigInt(minRaw)) {
+      logSecurityEvent({
+        type: "DUST_DEPOSIT_IGNORED",
+        chainId: params.chainId,
+        amount: params.rawAmount,
+        decimals: params.decimals,
+        tokenSymbol: params.tokenSymbol,
+        txHash: params.txHash,
+        isTestnet: params.isTestnet,
+        extra: { address: params.address },
+      });
+      return false;
+    }
+  }
+
+  await txRepo.createTransaction({
+    type: TXN_TYPES.DEPOSIT,
+    receiverId: params.userId,
+    chain: params.chainId,
+    token: params.token,
+    tokenSymbol: params.tokenSymbol,
+    amount: params.rawAmount,
+    txHash: params.txHash,
+    isTestnet: params.isTestnet,
+    status: "completed",
+  });
+
+  const largeRaw = SECURITY_LIMITS.largeDepositRaw[params.chainId];
+  const isLarge =
+    params.token === "native" &&
+    Boolean(largeRaw) &&
+    BigInt(params.rawAmount) >= BigInt(largeRaw!);
+
+  logSecurityEvent({
+    type: isLarge ? "LARGE_DEPOSIT" : "DEPOSIT_CREDITED",
+    chainId: params.chainId,
+    amount: params.rawAmount,
+    decimals: params.decimals,
+    tokenSymbol: params.tokenSymbol,
+    txHash: params.txHash,
+    isTestnet: params.isTestnet,
+    extra: { address: params.address, source: params.source },
+  });
+
+  notifyDeposit({
+    userId: params.userId,
+    chainId: params.chainId,
+    tokenSymbol: params.tokenSymbol,
+    rawAmount: params.rawAmount,
+    decimals: params.decimals,
+    txHash: params.txHash,
+    isTestnet: params.isTestnet,
+  }).catch(() => {});
+
+  logger.info(
+    {
+      address: params.address,
+      chain: params.chainId,
+      txHash: params.txHash,
+      amount: params.rawAmount,
+      tokenSymbol: params.tokenSymbol,
+      source: params.source,
+    },
+    "Deposit credited",
+  );
+
+  return true;
 }
 
 export async function processWebhookDeposit(
@@ -77,87 +190,35 @@ export async function processWebhookDeposit(
     const wallet = await walletRepo.findWalletByAddress(toAddress);
     if (!wallet) continue;
 
-    const existing = await txRepo.findTransactionByTxHash({
-      txHash: activity.hash,
-      type: TXN_TYPES.DEPOSIT,
-      chain: wallet.chain,
-      isTestnet: wallet.isTestnet,
-    });
-    if (existing) continue;
-
-    const tokenSymbol = activity.asset || getChain(wallet.chain).nativeToken;
+    const chain = getChain(wallet.chain);
+    const tokenSymbol = activity.asset || chain.nativeToken;
     const token = activity.rawContract?.address?.toLowerCase() || "native";
     const rawAmount = activity.rawContract
       ? activity.rawContract.rawValue
-      : Math.floor(
-          activity.value * 10 ** getChain(wallet.chain).nativeDecimals,
-        ).toString();
+      : Math.floor(activity.value * 10 ** chain.nativeDecimals).toString();
 
-    const chain = getChain(wallet.chain);
-
-    // Dust filter — ignore deposits below minimum threshold
-    const minRaw = SECURITY_LIMITS.minDepositRaw[wallet.chain];
-    if (minRaw && BigInt(rawAmount) < BigInt(minRaw)) {
-      logSecurityEvent({
-        type: "DUST_DEPOSIT_IGNORED",
-        chainId: wallet.chain,
-        amount: rawAmount,
-        decimals: chain.nativeDecimals,
-        tokenSymbol,
-        txHash: activity.hash,
-        isTestnet: wallet.isTestnet,
-        extra: { address: toAddress },
-      });
-      continue;
-    }
-
-    await txRepo.createTransaction({
-      type: TXN_TYPES.DEPOSIT,
-      receiverId: wallet.userId,
-      chain: wallet.chain,
-      token,
-      tokenSymbol,
-      amount: rawAmount,
-      txHash: activity.hash,
-      isTestnet: wallet.isTestnet,
-      status: "completed",
-    });
-
-    // Alert on large deposits
-    const largeRaw = SECURITY_LIMITS.largeDepositRaw[wallet.chain];
-    const isLarge = largeRaw && BigInt(rawAmount) >= BigInt(largeRaw);
-    logSecurityEvent({
-      type: isLarge ? "LARGE_DEPOSIT" : "DEPOSIT_CREDITED",
-      chainId: wallet.chain,
-      amount: rawAmount,
-      decimals: chain.nativeDecimals,
-      tokenSymbol,
-      txHash: activity.hash,
-      isTestnet: wallet.isTestnet,
-      extra: { address: toAddress },
-    });
-
-    notifyDeposit({
+    const created = await creditDeposit({
       userId: wallet.userId,
       chainId: wallet.chain,
+      token,
       tokenSymbol,
       rawAmount,
       decimals: chain.nativeDecimals,
       txHash: activity.hash,
       isTestnet: wallet.isTestnet,
-    }).catch(() => {});
-
-    credited++;
-    logger.info(
-      { address: toAddress, chain: wallet.chain, txHash: activity.hash, amount: rawAmount },
-      "Deposit credited via webhook",
-    );
+      address: toAddress,
+      source: "alchemy-webhook",
+    });
+    if (created) credited++;
   }
 
   return { credited };
 }
 
-async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> {
+async function pollEvmChain(
+  chainId: string,
+  isTestnet: boolean,
+): Promise<void> {
   const wallets = await walletRepo.getWalletsByChain(chainId, isTestnet);
   if (wallets.length === 0) return;
 
@@ -189,20 +250,19 @@ async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> 
         order: "desc" as never,
       } as never);
 
-      for (const transfer of (result as unknown as { transfers: Record<string, unknown>[] }).transfers) {
+      for (const transfer of (
+        result as unknown as { transfers: Record<string, unknown>[] }
+      ).transfers) {
         const hash = transfer.hash as string;
         if (!hash) continue;
 
-        const existing = await txRepo.findTransactionByTxHash({
-          txHash: hash,
-          type: TXN_TYPES.DEPOSIT,
-          chain: chainId,
-          isTestnet,
-        });
-        if (existing) continue;
-
-        const rawContractAddress = (transfer.rawContract as Record<string, string> | null)?.address?.toLowerCase() || null;
-        const rawContractValue = (transfer.rawContract as Record<string, string> | null)?.value || null;
+        const rawContractAddress =
+          (
+            transfer.rawContract as Record<string, string> | null
+          )?.address?.toLowerCase() || null;
+        const rawContractValue =
+          (transfer.rawContract as Record<string, string> | null)?.value ||
+          null;
         const floatValue = transfer.value as number | null;
 
         const token = rawContractAddress || "native";
@@ -212,72 +272,31 @@ async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> 
         if (rawContractValue) {
           rawAmount = BigInt(rawContractValue).toString();
         } else if (floatValue != null) {
-          rawAmount = BigInt(Math.round(floatValue * 10 ** chain.nativeDecimals)).toString();
+          rawAmount = BigInt(
+            Math.round(floatValue * 10 ** chain.nativeDecimals),
+          ).toString();
         } else {
           continue;
         }
 
-        if (BigInt(rawAmount) <= 0n) continue;
-
-        // Dust filter
-        const minRaw = SECURITY_LIMITS.minDepositRaw[chainId];
-        if (minRaw && BigInt(rawAmount) < BigInt(minRaw)) {
-          logSecurityEvent({
-            type: "DUST_DEPOSIT_IGNORED",
-            chainId,
-            amount: rawAmount,
-            decimals: chain.nativeDecimals,
-            tokenSymbol,
-            txHash: hash,
-            isTestnet,
-            extra: { address: wallet.address },
-          });
-          continue;
-        }
-
-        await txRepo.createTransaction({
-          type: TXN_TYPES.DEPOSIT,
-          receiverId: wallet.userId,
-          chain: chainId,
-          token,
-          tokenSymbol,
-          amount: rawAmount,
-          txHash: hash,
-          isTestnet,
-          status: "completed",
-        });
-
-        // Large deposit alert
-        const largeRaw = SECURITY_LIMITS.largeDepositRaw[chainId];
-        const isLarge = largeRaw && BigInt(rawAmount) >= BigInt(largeRaw);
-        logSecurityEvent({
-          type: isLarge ? "LARGE_DEPOSIT" : "DEPOSIT_CREDITED",
-          chainId,
-          amount: rawAmount,
-          decimals: chain.nativeDecimals,
-          tokenSymbol,
-          txHash: hash,
-          isTestnet,
-          extra: { address: wallet.address },
-        });
-
-        notifyDeposit({
+        await creditDeposit({
           userId: wallet.userId,
           chainId,
+          token,
           tokenSymbol,
           rawAmount,
           decimals: chain.nativeDecimals,
           txHash: hash,
           isTestnet,
-        }).catch(() => {});
-
-        logger.info(
-          { address: wallet.address, chain: chainId, txHash: hash, amount: rawAmount },
-          "Deposit credited via polling",
-        );
+          address: wallet.address,
+          source: "alchemy-poll",
+        });
       }
     } catch (err) {
-      logger.error({ err, chain: chainId, address: wallet.address }, "EVM deposit poll failed for wallet");
+      logger.error(
+        { err, chain: chainId, address: wallet.address },
+        "EVM deposit poll failed for wallet",
+      );
     }
   }
 
@@ -289,6 +308,7 @@ async function pollSolanaChain(isTestnet: boolean): Promise<void> {
   if (wallets.length === 0) return;
 
   const conn = getSolanaConnection(isTestnet);
+  const splTokens = getTokensForChain("solana");
 
   for (const wallet of wallets) {
     try {
@@ -297,14 +317,6 @@ async function pollSolanaChain(isTestnet: boolean): Promise<void> {
 
       for (const sig of sigs) {
         if (sig.err) continue;
-
-        const existing = await txRepo.findTransactionByTxHash({
-          txHash: sig.signature,
-          type: TXN_TYPES.DEPOSIT,
-          chain: "solana",
-          isTestnet,
-        });
-        if (existing) continue;
 
         const tx = await conn.getParsedTransaction(sig.signature, {
           maxSupportedTransactionVersion: 0,
@@ -317,97 +329,222 @@ async function pollSolanaChain(isTestnet: boolean): Promise<void> {
         );
         if (walletIndex === -1) continue;
 
+        // Native SOL delta
         const preBalance = tx.meta.preBalances[walletIndex] ?? 0;
         const postBalance = tx.meta.postBalances[walletIndex] ?? 0;
         const delta = postBalance - preBalance;
-        if (delta <= 0) continue;
-
-        const deltaStr = delta.toString();
-
-        // Dust filter
-        const minRaw = SECURITY_LIMITS.minDepositRaw["solana"];
-        if (minRaw && BigInt(deltaStr) < BigInt(minRaw)) {
-          logSecurityEvent({
-            type: "DUST_DEPOSIT_IGNORED",
+        if (delta > 0) {
+          await creditDeposit({
+            userId: wallet.userId,
             chainId: "solana",
-            amount: deltaStr,
-            decimals: 9,
+            token: "native",
             tokenSymbol: "SOL",
+            rawAmount: delta.toString(),
+            decimals: 9,
             txHash: sig.signature,
             isTestnet,
-            extra: { address: wallet.address },
+            address: wallet.address,
+            source: "solana-poll",
           });
-          continue;
         }
 
-        await txRepo.createTransaction({
-          type: TXN_TYPES.DEPOSIT,
-          receiverId: wallet.userId,
-          chain: "solana",
-          token: "native",
-          tokenSymbol: "SOL",
-          amount: deltaStr,
-          txHash: sig.signature,
-          isTestnet,
-          status: "completed",
-        });
+        // SPL token deltas (USDC, USDT, ...)
+        for (const token of splTokens) {
+          const postBalances = (tx.meta.postTokenBalances ?? []).filter(
+            (b) =>
+              b.mint === token.contractAddress && b.owner === wallet.address,
+          );
+          if (postBalances.length === 0) continue;
 
-        // Large deposit alert
-        const largeRaw = SECURITY_LIMITS.largeDepositRaw["solana"];
-        const isLarge = largeRaw && BigInt(deltaStr) >= BigInt(largeRaw);
-        logSecurityEvent({
-          type: isLarge ? "LARGE_DEPOSIT" : "DEPOSIT_CREDITED",
-          chainId: "solana",
-          amount: deltaStr,
-          decimals: 9,
-          tokenSymbol: "SOL",
-          txHash: sig.signature,
-          isTestnet,
-          extra: { address: wallet.address },
-        });
+          for (const postBalance of postBalances) {
+            const pre = (tx.meta.preTokenBalances ?? []).find(
+              (b) =>
+                b.accountIndex === postBalance.accountIndex &&
+                b.mint === postBalance.mint,
+            );
+            const net =
+              BigInt(postBalance.uiTokenAmount.amount ?? 0) -
+              BigInt(pre?.uiTokenAmount.amount ?? 0);
+            if (net <= 0n) continue;
 
-        notifyDeposit({
-          userId: wallet.userId,
-          chainId: "solana",
-          tokenSymbol: "SOL",
-          rawAmount: deltaStr,
-          decimals: 9,
-          txHash: sig.signature,
-          isTestnet,
-        }).catch(() => {});
-
-        logger.info(
-          { address: wallet.address, txHash: sig.signature, amount: delta },
-          "SOL deposit credited via polling",
-        );
+            await creditDeposit({
+              userId: wallet.userId,
+              chainId: "solana",
+              token: token.contractAddress,
+              tokenSymbol: token.symbol,
+              rawAmount: net.toString(),
+              decimals: token.decimals,
+              txHash: sig.signature,
+              isTestnet,
+              address: wallet.address,
+              source: "solana-poll",
+            });
+          }
+        }
       }
     } catch (err) {
-      logger.error({ err, address: wallet.address }, "Solana deposit poll failed for wallet");
+      logger.error(
+        { err, address: wallet.address },
+        "Solana deposit poll failed for wallet",
+      );
+    }
+  }
+}
+
+async function pollUtxoChain(
+  chainId: string,
+  isTestnet: boolean,
+): Promise<void> {
+  const wallets = await walletRepo.getWalletsByChain(chainId, isTestnet);
+  if (wallets.length === 0) return;
+
+  const chain = getChain(chainId);
+
+  for (const wallet of wallets) {
+    try {
+      const txs = await getAddressTransactions(
+        chainId,
+        wallet.address,
+        isTestnet,
+      );
+
+      for (const tx of txs) {
+        // Wait for one confirmation before crediting — UTXO chains reorg.
+        if (!tx.status.confirmed) continue;
+
+        const received = txReceivedAmount(tx, wallet.address);
+        if (received <= 0n) continue;
+
+        await creditDeposit({
+          userId: wallet.userId,
+          chainId,
+          token: "native",
+          tokenSymbol: chain.nativeToken,
+          rawAmount: received.toString(),
+          decimals: chain.nativeDecimals,
+          txHash: tx.txid,
+          isTestnet,
+          address: wallet.address,
+          source: `${chainId}-poll`,
+        });
+      }
+    } catch (err) {
+      logger.error(
+        { err, chain: chainId, address: wallet.address },
+        "UTXO deposit poll failed for wallet",
+      );
+    }
+  }
+}
+
+async function pollTronChain(isTestnet: boolean): Promise<void> {
+  const wallets = await walletRepo.getWalletsByChain("tron", isTestnet);
+  if (wallets.length === 0) return;
+
+  const tokens = getTokensForChain("tron");
+
+  for (const wallet of wallets) {
+    try {
+      const transfers = await getTronTransfers(
+        "tron",
+        wallet.address,
+        isTestnet,
+      );
+      const walletHex = tronAddressToHex(wallet.address);
+
+      for (const tx of transfers) {
+        const value = tx.raw_data.contract?.[0]?.parameter?.value;
+        if (!value?.to_address || !value.amount) continue;
+        if (value.owner_address === walletHex) continue; // self transfer
+        if (value.to_address !== walletHex) continue;
+
+        await creditDeposit({
+          userId: wallet.userId,
+          chainId: "tron",
+          token: "native",
+          tokenSymbol: "TRX",
+          rawAmount: BigInt(value.amount).toString(),
+          decimals: 6,
+          txHash: tx.txID,
+          isTestnet,
+          address: wallet.address,
+          source: "tron-poll",
+        });
+      }
+
+      for (const token of tokens) {
+        const tokenTxs = await getTronTrc20Transfers(
+          "tron",
+          wallet.address,
+          token.contractAddress,
+          isTestnet,
+        );
+
+        for (const tx of tokenTxs) {
+          if (tx.from === wallet.address) continue; // self transfer
+          await creditDeposit({
+            userId: wallet.userId,
+            chainId: "tron",
+            token: token.contractAddress,
+            tokenSymbol: token.symbol,
+            rawAmount: tx.value,
+            decimals: token.decimals,
+            txHash: tx.transaction_id,
+            isTestnet,
+            address: wallet.address,
+            source: "tron-poll",
+          });
+        }
+      }
+    } catch (err) {
+      logger.error(
+        { err, address: wallet.address },
+        "Tron deposit poll failed for wallet",
+      );
     }
   }
 }
 
 async function runPoll(): Promise<void> {
   for (const isTestnet of [false, true]) {
-    for (const chainId of CHAIN_IDS) {
+    for (const chainId of getSupportedChainIds(isTestnet)) {
       const chain = getChain(chainId);
       try {
+        requireNetwork(chainId, isTestnet);
         if (chain.type === "solana") {
           await pollSolanaChain(isTestnet);
+        } else if (chain.type === "utxo") {
+          await pollUtxoChain(chainId, isTestnet);
+        } else if (chain.type === "tron") {
+          await pollTronChain(isTestnet);
         } else {
           await pollEvmChain(chainId, isTestnet);
         }
       } catch (err) {
-        logger.error({ err, chain: chainId, isTestnet }, "Chain deposit poll failed");
+        logger.error(
+          { err, chain: chainId, isTestnet },
+          "Chain deposit poll failed",
+        );
       }
     }
   }
 }
 
-export function startDepositPoller(): void {
-  runPoll().catch((err) => logger.error({ err }, "Initial deposit poll failed"));
-  setInterval(() => {
-    runPoll().catch((err) => logger.error({ err }, "Deposit poll failed"));
-  }, LIMITS.depositPollIntervalMs).unref();
-  logger.info(`Deposit poller started — interval: ${LIMITS.depositPollIntervalMs}ms`);
+let pollTimer: NodeJS.Timeout | null = null;
+
+export function startDepositPoller(intervalMs = 60_000): void {
+  if (pollTimer) return;
+  const tick = () => {
+    runPoll().catch((err) => logger.error({ err }, "Deposit poller failed"));
+  };
+  tick();
+  pollTimer = setInterval(tick, intervalMs);
+  logger.info({ intervalMs }, "Deposit poller started");
+}
+
+export function stopDepositPoller(): void {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
 }

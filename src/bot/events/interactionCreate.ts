@@ -1,26 +1,40 @@
 import {
   type Client,
   type Interaction,
+  MessageFlags,
   ChatInputCommandInteraction,
   type ButtonInteraction,
 } from "discord.js";
 import { commands } from "../client.js";
-import { checkRateLimit, recordUsage, formatRetryAfter } from "../../utils/rate-limit.js";
+import {
+  checkRateLimit,
+  recordUsage,
+  formatRetryAfter,
+} from "../../utils/rate-limit.js";
 import { logger } from "../../utils/logger.js";
-import { EMOJIS, PREFIX, BRAND } from "../../utils/constants.js";
-import { brandEmbed, errorEmbed } from "../components/embeds.js";
-import { hodlrMenuRow1, hodlrMenuRow2 } from "../components/buttons.js";
+import { PREFIX, BRAND } from "../../utils/constants.js";
+import {
+  brandCard,
+  balancesCard,
+  errorCard,
+  leaderboardCard,
+  pricesCard,
+  walletsCard,
+  warnCard,
+} from "../components/cards.js";
+import { v2Edit, v2Ephemeral } from "../components/ui.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
 import { getLeaderboardUSD } from "../../core/leaderboard.service.js";
 import { getPrice } from "../../core/price.service.js";
-import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
+import {
+  CHAIN_IDS,
+  getChain,
+  getSupportedChainIds,
+} from "../../blockchain/chains.js";
 import { formatTokenAmount, formatUsd } from "../../utils/format.js";
-import * as alchemyApi from "../../blockchain/alchemy.js";
-import { getSolBalance } from "../../blockchain/solana.js";
 
-const MEDALS = ["🥇", "🥈", "🥉"];
 const PRICE_SYMBOLS = ["ETH", "SOL", "AVAX", "POL", "ARB", "OP", "USDC", "BTC"];
 
 export function registerInteractionHandler(client: Client): void {
@@ -33,16 +47,22 @@ export function registerInteractionHandler(client: Client): void {
   });
 }
 
-async function handleCommand(interaction: ChatInputCommandInteraction): Promise<void> {
+async function handleCommand(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
   const command = commands.get(interaction.commandName);
   if (!command) return;
 
   const rl = checkRateLimit(interaction.user.id, "command");
   if (!rl.allowed) {
-    await interaction.reply({
-      content: `${EMOJIS.warning} Slow down! Try again in **${formatRetryAfter(rl.retryAfterMs)}**.`,
-      ephemeral: true,
-    });
+    await interaction.reply(
+      v2Ephemeral(
+        warnCard(
+          "Slow down",
+          `Try again in **${formatRetryAfter(rl.retryAfterMs)}**.`,
+        ),
+      ),
+    );
     return;
   }
   recordUsage(interaction.user.id, "command");
@@ -54,11 +74,11 @@ async function handleCommand(interaction: ChatInputCommandInteraction): Promise<
       { err, command: interaction.commandName, user: interaction.user.id },
       "Command execution failed",
     );
-    const msg = `${EMOJIS.error} Something went wrong. Please try again.`;
+    const card = errorCard("Something went wrong. Please try again.");
     if (interaction.replied || interaction.deferred) {
-      await interaction.followUp({ content: msg, ephemeral: true });
+      await interaction.followUp(v2Ephemeral(card));
     } else {
-      await interaction.reply({ content: msg, ephemeral: true });
+      await interaction.reply(v2Ephemeral(card));
     }
   }
 }
@@ -69,28 +89,39 @@ async function handleButton(interaction: ButtonInteraction): Promise<void> {
   // Airdrop claim buttons are handled by the airdrop command itself
   if (id.startsWith("airdrop_claim:")) return;
 
-  if (!id.startsWith("hodlr:")) return;
+  if (!id.startsWith("cryply:")) return;
 
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const action = id.slice("hodlr:".length);
+  const action = id.slice("cryply:".length);
 
   try {
     switch (action) {
-      case "balance":       return await btnBalance(interaction);
-      case "wallet":        return await btnWallet(interaction);
-      case "deposit":       return await btnDeposit(interaction);
-      case "withdraw_info": return await btnWithdrawInfo(interaction);
-      case "tip_info":      return await btnTipInfo(interaction);
-      case "leaderboard":   return await btnLeaderboard(interaction);
-      case "prices":        return await btnPrices(interaction);
-      case "help":          return await btnHelp(interaction);
+      case "balance":
+        return await btnBalance(interaction);
+      case "wallet":
+        return await btnWallet(interaction);
+      case "deposit":
+        return await btnDeposit(interaction);
+      case "withdraw_info":
+        return await btnWithdrawInfo(interaction);
+      case "tip_info":
+        return await btnTipInfo(interaction);
+      case "leaderboard":
+        return await btnLeaderboard(interaction);
+      case "prices":
+        return await btnPrices(interaction);
+      case "help":
+        return await btnHelp(interaction);
       default:
-        await interaction.editReply({ content: "Unknown action." });
+        await interaction.editReply(v2Edit(errorCard("Unknown action.")));
     }
   } catch (err) {
-    logger.error({ err, action, user: interaction.user.id }, "Button handler failed");
-    await interaction.editReply({ content: `${EMOJIS.error} Something went wrong.` });
+    logger.error(
+      { err, action, user: interaction.user.id },
+      "Button handler failed",
+    );
+    await interaction.editReply(v2Edit(errorCard("Something went wrong.")));
   }
 }
 
@@ -103,110 +134,120 @@ async function btnBalance(interaction: ButtonInteraction): Promise<void> {
   const isTestnet = network === "testnet";
   const user = await userRepo.findOrCreateUser(interaction.user.id);
 
-  const embed = brandEmbed()
-    .setTitle(`${EMOJIS.wallet} Your Balances`)
-    .setDescription(
-      isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`,
-    );
+  const entries: Array<{
+    chainId: string;
+    amount: string;
+    decimals: number;
+    symbol: string;
+  }> = [];
 
-  let hasAny = false;
   for (const chainId of CHAIN_IDS) {
     const chain = getChain(chainId);
-    const bal = await txRepo.getUserBalance(user.id, chainId, "native", isTestnet);
+    const bal = await txRepo.getUserBalance(
+      user.id,
+      chainId,
+      "native",
+      isTestnet,
+    );
     if (bal > 0n) {
-      embed.addFields({
-        name: `${chain.emoji} ${chain.name}`,
-        value: `\`${formatTokenAmount(bal.toString(), chain.nativeDecimals)} ${chain.nativeToken}\``,
-        inline: true,
+      entries.push({
+        chainId,
+        amount: bal.toString(),
+        decimals: chain.nativeDecimals,
+        symbol: chain.nativeToken,
       });
-      hasAny = true;
     }
   }
 
-  if (!hasAny) {
-    embed.addFields({
-      name: "No balances yet",
-      value: `Use \`${PREFIX}deposit <chain>\` to fund your account.`,
-      inline: false,
-    });
-  }
-
-  await interaction.editReply({ embeds: [embed] });
+  await interaction.editReply(
+    v2Edit(balancesCard({ balances: entries, isTestnet })),
+  );
 }
 
 async function btnWallet(interaction: ButtonInteraction): Promise<void> {
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
 
-  const embed = brandEmbed()
-    .setTitle(`${EMOJIS.wallet} Your Wallets`)
-    .setDescription(networkLabel);
-
-  for (const chainId of CHAIN_IDS) {
-    const chain = getChain(chainId);
-    const wallet = await getOrCreateWallet(interaction.user.id, chainId, isTestnet);
-    embed.addFields({
-      name: `${chain.emoji} ${chain.name}`,
-      value: `\`${wallet.address}\``,
-      inline: false,
-    });
+  const wallets: Array<{ chain: string; address: string }> = [];
+  for (const chainId of getSupportedChainIds(isTestnet)) {
+    const wallet = await getOrCreateWallet(
+      interaction.user.id,
+      chainId,
+      isTestnet,
+    );
+    wallets.push({ chain: chainId, address: wallet.address });
   }
 
-  await interaction.editReply({ embeds: [embed] });
+  await interaction.editReply(v2Edit(walletsCard({ wallets, isTestnet })));
 }
 
 async function btnDeposit(interaction: ButtonInteraction): Promise<void> {
-  await interaction.editReply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.deposit} Deposit`)
+  await interaction.editReply(
+    v2Edit(
+      brandCard()
+        .setTitle("Deposit")
         .setDescription(
-          `To deposit, run:\n\`\`\`\n${PREFIX}deposit <chain>\n\`\`\`\n` +
-            `**Available chains:**\n` +
-            CHAIN_IDS.map((c) => {
-              const ch = getChain(c);
-              return `${ch.emoji} \`${c}\``;
-            }).join("  "),
-        ),
-    ],
-  });
+          "Pick a chain, then copy the address shown by the command.",
+        )
+        .addFields(
+          { label: "Command", value: `\`${PREFIX}deposit <chain>\`` },
+          {
+            label: "Available chains",
+            value: CHAIN_IDS.map((chainId) => `\`${chainId}\``).join("  "),
+          },
+        )
+        .setFooter(BRAND.name),
+    ),
+  );
 }
 
 async function btnWithdrawInfo(interaction: ButtonInteraction): Promise<void> {
-  await interaction.editReply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.withdraw} Withdraw`)
-        .setDescription(
-          `To withdraw, run:\n\`\`\`\n${PREFIX}withdraw <chain> <address> <amount> <token>\n\`\`\`\n` +
-            `Example:\n\`\`\`\n${PREFIX}withdraw ethereum 0xYourAddress 0.01 ETH\n\`\`\``,
+  await interaction.editReply(
+    v2Edit(
+      brandCard()
+        .setTitle("Withdraw")
+        .addFields(
+          {
+            label: "Command",
+            value: `\`${PREFIX}withdraw <chain> <address> <amount> <token>\``,
+          },
+          {
+            label: "Example",
+            value: `\`${PREFIX}withdraw ethereum 0xYourAddress 0.01 ETH\``,
+          },
+          {
+            label: "Note",
+            value:
+              "For privacy, this flow moves to DMs automatically when used in a server.",
+          },
         )
-        .addFields({
-          name: "Note",
-          value: "For privacy, this command will redirect you to DMs automatically.",
-          inline: false,
-        }),
-    ],
-  });
+        .setFooter(BRAND.name),
+    ),
+  );
 }
 
 async function btnTipInfo(interaction: ButtonInteraction): Promise<void> {
-  await interaction.editReply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.tip} Tip`)
-        .setDescription(
-          `Send crypto to anyone instantly:\n\`\`\`\n${PREFIX}tip @user <amount> <token> [chain]\n\`\`\`\n` +
-            `Example:\n\`\`\`\n${PREFIX}tip @alice 0.01 ETH\n\`\`\``,
+  await interaction.editReply(
+    v2Edit(
+      brandCard()
+        .setTitle("Tip")
+        .setDescription("Send crypto to anyone instantly.")
+        .addFields(
+          {
+            label: "Command",
+            value: `\`${PREFIX}tip @user <amount> <token> [chain]\``,
+          },
+          { label: "Example", value: `\`${PREFIX}tip @alice 0.01 ETH\`` },
+          {
+            label: "Works on",
+            value: CHAIN_IDS.map((chainId) => getChain(chainId).name).join(
+              "  |  ",
+            ),
+          },
         )
-        .addFields({
-          name: "Works on",
-          value: CHAIN_IDS.map((c) => `${getChain(c).emoji} ${getChain(c).name}`).join("  "),
-          inline: false,
-        }),
-    ],
-  });
+        .setFooter(BRAND.name),
+    ),
+  );
 }
 
 async function btnLeaderboard(interaction: ButtonInteraction): Promise<void> {
@@ -214,67 +255,76 @@ async function btnLeaderboard(interaction: ButtonInteraction): Promise<void> {
   const isTestnet = network === "testnet";
   const entries = await getLeaderboardUSD(isTestnet, null, 10);
 
-  const networkLabel = isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`;
-
   if (entries.length === 0) {
-    await interaction.editReply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`${EMOJIS.leaderboard} Leaderboard`)
-          .setDescription(`No tips recorded yet.\n${networkLabel}`),
-      ],
-    });
+    await interaction.editReply(
+      v2Edit(
+        leaderboardCard({
+          lines: [],
+          subtitle: "sorted by USD sent",
+          isTestnet,
+        }),
+      ),
+    );
     return;
   }
 
-  const lines = entries.map((e) => {
-    const medal = MEDALS[e.rank - 1] || `**#${e.rank}**`;
-    return `${medal} <@${e.discordId}>  **${e.totalAmount}**  *(${e.totalTips} tips)*`;
-  });
+  const lines = entries.map(
+    (entry) =>
+      `**#${entry.rank}** <@${entry.discordId}> | **${entry.totalAmount}** | ${entry.totalTips} tips`,
+  );
 
-  await interaction.editReply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.leaderboard} Top Tippers`)
-        .setDescription(lines.join("\n"))
-        .setFooter({ text: `${networkLabel} · sorted by USD sent` }),
-    ],
-  });
+  await interaction.editReply(
+    v2Edit(
+      leaderboardCard({
+        lines,
+        subtitle: "sorted by USD sent",
+        isTestnet,
+      }),
+    ),
+  );
 }
 
 async function btnPrices(interaction: ButtonInteraction): Promise<void> {
-  const lines: string[] = [];
+  const rows: Array<{ symbol: string; price: string; change: string }> = [];
 
-  for (const sym of PRICE_SYMBOLS) {
-    const info = await getPrice(sym);
+  for (const symbol of PRICE_SYMBOLS) {
+    const info = await getPrice(symbol);
     if (!info) continue;
-    const changeEmoji = info.change24h >= 0 ? "📈" : "📉";
-    const changeStr = `${info.change24h >= 0 ? "+" : ""}${info.change24h.toFixed(2)}%`;
-    lines.push(`**${sym}** ${formatUsd(info.price)}  ${changeEmoji} ${changeStr}`);
+    const change = `${info.change24h >= 0 ? "+" : ""}${info.change24h.toFixed(2)}%`;
+    rows.push({ symbol, price: formatUsd(info.price), change });
   }
 
-  await interaction.editReply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${EMOJIS.price} Prices`)
-        .setDescription(lines.join("\n") || "No price data available.")
-        .setFooter({ text: "Powered by CoinGecko · Hodlr" }),
-    ],
-  });
+  await interaction.editReply(v2Edit(pricesCard({ rows })));
 }
 
 async function btnHelp(interaction: ButtonInteraction): Promise<void> {
-  await interaction.editReply({
-    embeds: [
-      brandEmbed()
-        .setTitle(`${BRAND.name} Help`)
+  await interaction.editReply(
+    v2Edit(
+      brandCard()
+        .setTitle("Help")
         .addFields(
-          { name: `${EMOJIS.tip} Tipping`, value: `\`${PREFIX}tip\`  \`${PREFIX}rain\`  \`${PREFIX}airdrop\``, inline: false },
-          { name: `${EMOJIS.wallet} Wallet`, value: `\`${PREFIX}deposit\`  \`${PREFIX}withdraw\`  \`${PREFIX}balance\`  \`${PREFIX}wallet\``, inline: false },
-          { name: `${EMOJIS.history} Info`, value: `\`${PREFIX}leaderboard\`  \`${PREFIX}price\`  \`${PREFIX}hodlr\``, inline: false },
-          { name: `⚙️ Settings`, value: `\`${PREFIX}network\`  \`${PREFIX}config\``, inline: false },
-          { name: "Details", value: `Run \`${PREFIX}help <command>\` for full usage.`, inline: false },
-        ),
-    ],
-  });
+          {
+            label: "Tipping",
+            value: `\`${PREFIX}tip\`  \`${PREFIX}rain\`  \`${PREFIX}airdrop\``,
+          },
+          {
+            label: "Wallet",
+            value: `\`${PREFIX}deposit\`  \`${PREFIX}withdraw\`  \`${PREFIX}balance\`  \`${PREFIX}wallet\``,
+          },
+          {
+            label: "Info",
+            value: `\`${PREFIX}leaderboard\`  \`${PREFIX}price\`  \`${PREFIX}cryply\``,
+          },
+          {
+            label: "Settings",
+            value: `\`${PREFIX}network\`  \`${PREFIX}config\``,
+          },
+          {
+            label: "Details",
+            value: `Run \`${PREFIX}help <command>\` for full usage.`,
+          },
+        )
+        .setFooter(BRAND.name),
+    ),
+  );
 }

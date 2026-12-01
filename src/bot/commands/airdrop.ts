@@ -1,4 +1,5 @@
 import {
+  MessageFlags,
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
   type ButtonInteraction,
@@ -10,16 +11,21 @@ import * as airdropRepo from "../../database/repositories/airdrop.repo.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import { findToken } from "../../blockchain/tokens.js";
 import { parseTokenAmount, formatTokenAmount } from "../../utils/format.js";
-import { airdropEmbed, errorEmbed, successEmbed } from "../components/embeds.js";
+import { airdropCard, errorCard, successCard } from "../components/cards.js";
 import { airdropClaimButton } from "../components/buttons.js";
-import { EMOJIS, LIMITS } from "../../utils/constants.js";
+import { v2Edit } from "../components/ui.js";
+import { LIMITS } from "../../utils/constants.js";
 import type { BotCommand } from "../client.js";
 
 const data = new SlashCommandBuilder()
   .setName("airdrop")
   .setDescription("Create a claimable airdrop")
   .addNumberOption((opt) =>
-    opt.setName("amount").setDescription("Total amount to airdrop").setRequired(true).setMinValue(0.000001),
+    opt
+      .setName("amount")
+      .setDescription("Total amount to airdrop")
+      .setRequired(true)
+      .setMinValue(0.000001),
   )
   .addStringOption((opt) =>
     opt.setName("token").setDescription("Token symbol").setRequired(true),
@@ -36,14 +42,20 @@ const data = new SlashCommandBuilder()
     opt
       .setName("chain")
       .setDescription("Blockchain (defaults to ethereum)")
-      .addChoices(...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c }))),
+      .addChoices(
+        ...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c })),
+      ),
   );
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
   await interaction.deferReply();
 
   const amount = interaction.options.getNumber("amount", true);
-  const tokenSymbol = interaction.options.getString("token", true).toUpperCase();
+  const tokenSymbol = interaction.options
+    .getString("token", true)
+    .toUpperCase();
   const slots = interaction.options.getInteger("slots", true);
   const chainId = interaction.options.getString("chain") || "ethereum";
   const network = await userRepo.getUserNetwork(interaction.user.id);
@@ -51,7 +63,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   const chain = getChain(chainId);
 
   if (!interaction.guild) {
-    await interaction.editReply({ embeds: [errorEmbed("Use this in a server")] });
+    await interaction.editReply(v2Edit(errorCard("Use this in a server.")));
     return;
   }
 
@@ -60,9 +72,9 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   if (tokenSymbol !== chain.nativeToken) {
     const tokenInfo = findToken(tokenSymbol, chainId);
     if (!tokenInfo) {
-      await interaction.editReply({
-        embeds: [errorEmbed(`Token ${tokenSymbol} not found on ${chain.name}`)],
-      });
+      await interaction.editReply(
+        v2Edit(errorCard(`Token ${tokenSymbol} not found on ${chain.name}.`)),
+      );
       return;
     }
     token = tokenInfo.contractAddress;
@@ -83,31 +95,39 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   );
 
   if (!result.success) {
-    await interaction.editReply({ embeds: [errorEmbed(result.error!)] });
+    await interaction.editReply(v2Edit(errorCard(result.error!)));
     return;
   }
 
   const reservedTotalAmount = result.totalAmount;
+  const expiresAt = new Date(
+    Date.now() + LIMITS.airdropExpiryMinutes * 60 * 1000,
+  );
+  let claimCount = 0;
 
-  const expiresAt = new Date(Date.now() + LIMITS.airdropExpiryMinutes * 60 * 1000);
+  const render = (closed = false) => {
+    const card = airdropCard({
+      creatorTag: interaction.user.displayName,
+      totalAmount: reservedTotalAmount,
+      perClaim: result.perClaim,
+      decimals,
+      tokenSymbol,
+      maxClaims: result.maxClaims,
+      currentClaims: claimCount,
+      chainId,
+      isTestnet,
+      expiresAt,
+      closed,
+    });
 
-  const msg = await interaction.editReply({
-    embeds: [
-      airdropEmbed({
-        creatorTag: interaction.user.displayName,
-        totalAmount: reservedTotalAmount,
-        perClaim: result.perClaim,
-        decimals,
-        tokenSymbol,
-        maxClaims: result.maxClaims,
-        currentClaims: 0,
-        chainId,
-        isTestnet,
-        expiresAt,
-      }),
-    ],
-    components: [airdropClaimButton(result.airdropId!)],
-  });
+    if (!closed && claimCount < result.maxClaims) {
+      card.addActionRow(airdropClaimButton(result.airdropId!));
+    }
+
+    return card;
+  };
+
+  const msg = await interaction.editReply(v2Edit(render()));
 
   await airdropRepo.updateAirdropMessage(result.airdropId!, msg.id);
 
@@ -120,7 +140,7 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   collector.on("collect", async (btnInteraction: ButtonInteraction) => {
     if (!btnInteraction.customId.startsWith("airdrop_claim:")) return;
 
-    await btnInteraction.deferReply({ ephemeral: true });
+    await btnInteraction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const claimResult = await claimAirdrop(
       result.airdropId!,
@@ -129,49 +149,32 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     );
 
     if (!claimResult.success) {
-      await btnInteraction.editReply({
-        embeds: [errorEmbed(claimResult.error!)],
-      });
+      await btnInteraction.editReply(v2Edit(errorCard(claimResult.error!)));
       return;
     }
 
-    await btnInteraction.editReply({
-      embeds: [
-        successEmbed(
-          "Airdrop Claimed!",
-          `You received **${formatTokenAmount(claimResult.amount!, decimals)} ${tokenSymbol}**`,
+    await btnInteraction.editReply(
+      v2Edit(
+        successCard(
+          "Airdrop claimed",
+          `You received **${formatTokenAmount(claimResult.amount!, decimals)} ${tokenSymbol}** on ${chain.name}.`,
         ),
-      ],
-    });
+      ),
+    );
 
-    // Update the airdrop embed with new claim count
+    // Refresh the claim counter on the airdrop card
     const airdrop = await airdropRepo.getAirdrop(result.airdropId!);
     if (airdrop) {
-      const claimCount = airdrop.claims.length;
-      await interaction.editReply({
-        embeds: [
-          airdropEmbed({
-            creatorTag: interaction.user.displayName,
-            totalAmount: reservedTotalAmount,
-            perClaim: result.perClaim,
-            decimals,
-            tokenSymbol,
-            maxClaims: result.maxClaims,
-            currentClaims: claimCount,
-            chainId,
-            isTestnet,
-            expiresAt,
-          }),
-        ],
-        components:
-          claimCount >= result.maxClaims ? [] : [airdropClaimButton(result.airdropId!)],
-      });
+      claimCount = airdrop.claims.length;
+      await interaction
+        .editReply(v2Edit(render(claimCount >= result.maxClaims)))
+        .catch(() => {});
     }
   });
 
   collector.on("end", async () => {
     try {
-      await interaction.editReply({ components: [] });
+      await interaction.editReply(v2Edit(render(true)));
     } catch {
       // Message may have been deleted
     }

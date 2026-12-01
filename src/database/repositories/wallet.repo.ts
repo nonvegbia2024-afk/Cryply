@@ -32,9 +32,14 @@ export async function getWalletsByChain(chainId: string, isTestnet: boolean) {
   });
 }
 
-export async function findWalletByAddress(address: string) {
+export async function findWalletByAddress(address: string, chainId?: string) {
+  // EVM and Solana addresses are stored lowercased; Tron base58 addresses are
+  // case-sensitive, so match either form and narrow by chain when we know it.
   return prisma.wallet.findFirst({
-    where: { address: address.toLowerCase() },
+    where: {
+      ...(chainId ? { chain: chainId } : {}),
+      OR: [{ address }, { address: address.toLowerCase() }],
+    },
     include: { user: true },
   });
 }
