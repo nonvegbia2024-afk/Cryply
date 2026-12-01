@@ -11,7 +11,7 @@ import {
   addressValidationError,
   isValidAddress,
 } from "../../blockchain/address.js";
-import { findToken } from "../../blockchain/tokens.js";
+import { findToken, normalizeTokenSymbol } from "../../blockchain/tokens.js";
 import { parseTokenAmount } from "../../utils/format.js";
 import {
   walletsCard,
@@ -71,7 +71,7 @@ const data = new SlashCommandBuilder()
       .addStringOption((opt) =>
         opt
           .setName("token")
-          .setDescription("Token symbol (e.g. ETH, USDC)")
+          .setDescription("Token: native coin, USDT, USDC, DAI and more")
           .setRequired(true),
       ),
   );
@@ -126,9 +126,9 @@ async function execute(
     const chainId = interaction.options.getString("chain", true);
     const toAddress = interaction.options.getString("address", true);
     const amount = interaction.options.getNumber("amount", true);
-    const tokenSymbol = interaction.options
-      .getString("token", true)
-      .toUpperCase();
+    const tokenSymbol = normalizeTokenSymbol(
+      interaction.options.getString("token", true).trim(),
+    );
     const chain = getChain(chainId);
 
     if (!isValidAddress(chainId, toAddress)) {

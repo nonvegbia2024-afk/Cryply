@@ -1,6 +1,7 @@
 import { prisma } from "../database/client.js";
 import * as userRepo from "../database/repositories/user.repo.js";
 import * as txRepo from "../database/repositories/transaction.repo.js";
+import { getInternalBalances } from "./balance.service.js";
 import * as configRepo from "../database/repositories/config.repo.js";
 import { CHAIN_IDS, getChain } from "../blockchain/chains.js";
 import { logSecurityEvent } from "../utils/security.js";
@@ -85,25 +86,10 @@ export async function getUserBalances(
   if (!user) return { found: false, entries: [] };
 
   const chains = chainId && CHAIN_IDS.includes(chainId) ? [chainId] : CHAIN_IDS;
-  const entries: OwnerBalanceEntry[] = [];
-
-  for (const id of chains) {
-    const chain = getChain(id);
-    const balance = await txRepo.getUserBalance(
-      user.id,
-      id,
-      "native",
-      isTestnet,
-    );
-    if (balance > 0n || chainId) {
-      entries.push({
-        chainId: id,
-        amount: balance.toString(),
-        decimals: chain.nativeDecimals,
-        symbol: chain.nativeToken,
-      });
-    }
-  }
+  const entries = await getInternalBalances(user.id, isTestnet, {
+    chainIds: chains,
+    includeZero: Boolean(chainId),
+  });
 
   return { found: true, entries };
 }

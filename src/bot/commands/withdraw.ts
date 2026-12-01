@@ -5,7 +5,7 @@ import {
 } from "discord.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import { withdraw } from "../../core/withdraw.service.js";
-import { findToken } from "../../blockchain/tokens.js";
+import { findToken, normalizeTokenSymbol } from "../../blockchain/tokens.js";
 import {
   isValidAddress,
   addressValidationError,
@@ -44,7 +44,7 @@ const data = new SlashCommandBuilder()
   .addStringOption((opt) =>
     opt
       .setName("token")
-      .setDescription("Token symbol, e.g. BTC, ETH, SOL, USDT")
+      .setDescription("Token: native coin, USDT, USDC, DAI and more")
       .setRequired(true),
   );
 
@@ -59,10 +59,9 @@ async function execute(
   const chainId = interaction.options.getString("chain", true);
   const toAddress = interaction.options.getString("address", true).trim();
   const amount = interaction.options.getNumber("amount", true);
-  const tokenSymbol = interaction.options
-    .getString("token", true)
-    .trim()
-    .toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(
+    interaction.options.getString("token", true).trim(),
+  ).trim();
 
   const chain = getChain(chainId);
 

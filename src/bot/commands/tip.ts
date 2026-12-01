@@ -5,7 +5,7 @@ import {
 import { sendTip } from "../../core/tip.service.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
-import { findToken } from "../../blockchain/tokens.js";
+import { findToken, normalizeTokenSymbol } from "../../blockchain/tokens.js";
 import { parseTokenAmount } from "../../utils/format.js";
 import { tipCard, errorCard } from "../components/cards.js";
 import { v2, v2Edit } from "../components/ui.js";
@@ -27,7 +27,7 @@ const data = new SlashCommandBuilder()
   .addStringOption((opt) =>
     opt
       .setName("token")
-      .setDescription("Token symbol (e.g. ETH, USDC)")
+      .setDescription("Token: native coin, USDT, USDC, DAI and more")
       .setRequired(true),
   )
   .addStringOption((opt) =>
@@ -46,9 +46,9 @@ async function execute(
 
   const target = interaction.options.getUser("user", true);
   const amount = interaction.options.getNumber("amount", true);
-  const tokenSymbol = interaction.options
-    .getString("token", true)
-    .toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(
+    interaction.options.getString("token", true).trim(),
+  );
   const chainId = interaction.options.getString("chain") || "ethereum";
 
   if (target.id === interaction.user.id) {

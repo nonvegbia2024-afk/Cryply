@@ -60,6 +60,11 @@ const CATEGORY_META: CategoryMeta[] = [
           "Deposit to fund your balance, then tip freely. Withdraw to an external wallet whenever you want.",
       },
       {
+        label: "Stablecoins",
+        value:
+          "USDT and USDC are supported on 9 chains. Deposit them to the same address as the native coin, tip them like any other balance, and withdraw them back on-chain.",
+      },
+      {
         label: "How it works",
         value:
           "Tips and rain move your internal balance instantly and cost nothing. Deposits fund that balance, withdrawals move it on-chain and pay a network fee.",
@@ -89,6 +94,16 @@ const CATEGORY_META: CategoryMeta[] = [
       "Every user gets one address per chain. Send funds to that address to top up, and withdraw whenever you want to move funds out.",
     commands: ["deposit", "withdraw", "wallet", "balance"],
     notes: [
+      {
+        label: "Tokens",
+        value:
+          "USDT and USDC on Ethereum, Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche, Solana and Tron. DAI on Ethereum, LINK on Ethereum, ARB, OP, WAVAX, WETH. Bitcoin and Litecoin are native only.",
+      },
+      {
+        label: "Tipping tokens",
+        value:
+          "Any supported token can be tipped, rained or airdropped. Just pass the token name, for example USDT.",
+      },
       {
         label: "Confirmation times",
         value:

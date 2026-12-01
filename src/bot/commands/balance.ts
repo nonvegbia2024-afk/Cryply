@@ -7,7 +7,10 @@ import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
-import { getOnChainBalances } from "../../core/balance.service.js";
+import {
+  getOnChainBalances,
+  getInternalBalances,
+} from "../../core/balance.service.js";
 import { getTokensForChain } from "../../blockchain/tokens.js";
 import { getSupportedChainIds } from "../../blockchain/chains.js";
 import { balanceCard, balancesCard } from "../components/cards.js";
@@ -110,32 +113,11 @@ async function execute(
       ),
     );
   } else {
-    // Summary across all chains (internal balances)
-    const entries: Array<{
-      chainId: string;
-      amount: string;
-      decimals: number;
-      symbol: string;
-    }> = [];
-
-    for (const chainId of chains) {
-      const chain = getChain(chainId);
-      const internalBalance = await txRepo.getUserBalance(
-        user.id,
-        chainId,
-        "native",
-        isTestnet,
-      );
-
-      if (internalBalance > 0n) {
-        entries.push({
-          chainId,
-          amount: internalBalance.toString(),
-          decimals: chain.nativeDecimals,
-          symbol: chain.nativeToken,
-        });
-      }
-    }
+    // Summary across all chains: native coins plus tokens such as USDT and
+    // USDC, which have their own balance on every chain they exist on.
+    const entries = await getInternalBalances(user.id, isTestnet, {
+      chainIds: chains,
+    });
 
     await interaction.editReply(
       v2Edit(balancesCard({ balances: entries, isTestnet })),

@@ -67,9 +67,24 @@ for Discord IDs listed in `OWNER_IDS` — everyone else gets a permission error.
 | zkSync    | Yes     | Sepolia  | ETH    | EVM (`0x...`)             |
 | Avalanche | Yes     | Fuji     | AVAX   | EVM (`0x...`)             |
 
-Stablecoins are supported on every chain that has them: USDC and USDT on Ethereum,
-Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche and Solana (SPL), and USDT on
-Tron (TRC20). See `src/blockchain/tokens.ts` for the full contract registry.
+## Tokens
+
+USDT and USDC work end to end: deposit, tip, rain, airdrop, balance and withdraw.
+
+| Token | Chains                                                                                      |
+| ----- | ------------------------------------------------------------------------------------------- |
+| USDT  | Ethereum, Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche, Solana (SPL), Tron (TRC-20) |
+| USDC  | Ethereum, Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche, Solana (SPL), Tron (TRC-20) |
+| DAI   | Ethereum                                                                                    |
+| LINK  | Ethereum                                                                                    |
+| WETH  | Ethereum, Polygon                                                                           |
+| ARB   | Arbitrum                                                                                    |
+| OP    | Optimism                                                                                    |
+| WAVAX | Avalanche                                                                                   |
+
+Tokens live on the same address as the native coin, so a deposit address never changes.
+Balances are tracked per chain and per token, exactly like on-chain. `tether` is accepted
+as an alias for USDT. See `src/blockchain/tokens.ts` for the contract registry.
 
 ### How each chain family is read
 
