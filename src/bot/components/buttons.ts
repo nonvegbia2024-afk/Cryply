@@ -2,8 +2,11 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  StringSelectMenuBuilder,
   type MessageActionRowComponentBuilder,
 } from "discord.js";
+import type { HelpCategory } from "../help-content.js";
+import { getChain, getSupportedChainIds } from "../../blockchain/chains.js";
 
 /**
  * Button rows for Components V2 containers.
@@ -130,5 +133,48 @@ export function cryplyMenuRow2(): ActionRowBuilder<MessageActionRowComponentBuil
       .setCustomId("cryply:help")
       .setLabel("Help")
       .setStyle(ButtonStyle.Secondary),
+  );
+}
+
+/** Category picker for /help. */
+export function helpCategoryMenu(
+  categories: HelpCategory[],
+  selected: string,
+): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("help:category")
+      .setPlaceholder("Browse a help category")
+      .addOptions(
+        categories.map((category) => ({
+          label: category.label,
+          description: category.summary,
+          value: category.id,
+          default: category.id === selected,
+        })),
+      ),
+  );
+}
+
+/** Chain picker for /deposit. */
+export function depositChainMenu(
+  isTestnet: boolean,
+  selected?: string,
+): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
+    new StringSelectMenuBuilder()
+      .setCustomId("deposit:chain")
+      .setPlaceholder("Pick a chain")
+      .addOptions(
+        getSupportedChainIds(isTestnet).map((chainId) => {
+          const chain = getChain(chainId);
+          return {
+            label: chain.name,
+            description: `${chain.nativeToken} | ${chain.type.toUpperCase()}`,
+            value: chainId,
+            default: chainId === selected,
+          };
+        }),
+      ),
   );
 }

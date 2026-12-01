@@ -21,6 +21,13 @@ export const config = {
     apiKey: required("ALCHEMY_API_KEY"),
     webhookSigningKey: process.env.ALCHEMY_WEBHOOK_SIGNING_KEY || "",
   },
+  owners: {
+    // Comma separated Discord user IDs. Empty means nobody can use owner commands.
+    ids: (process.env.OWNER_IDS || process.env.OWNER_ID || "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
+  },
   tron: {
     // Optional: TronGrid raises its rate limits when this header is present.
     apiKey: process.env.TRON_API_KEY || "",
@@ -36,6 +43,5 @@ export const config = {
     host: optional("API_HOST", "0.0.0.0"),
   },
   defaultNetwork: optional("DEFAULT_NETWORK", "mainnet") as
-    | "mainnet"
-    | "testnet",
+    "mainnet" | "testnet",
 } as const;

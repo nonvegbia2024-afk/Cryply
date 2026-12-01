@@ -13,12 +13,12 @@ Litecoin (`bc1...`/`ltc1...`), Solana, Tron (`T...`) and all EVM chains.
 
 Send an instant off-chain tip to another user.
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `user` | Yes | The user to tip |
-| `amount` | Yes | Amount to send |
-| `token` | Yes | Token symbol (e.g. ETH, USDC) |
-| `chain` | No | Blockchain — defaults to Ethereum |
+| Option   | Required | Description                       |
+| -------- | -------- | --------------------------------- |
+| `user`   | Yes      | The user to tip                   |
+| `amount` | Yes      | Amount to send                    |
+| `token`  | Yes      | Token symbol (e.g. ETH, USDC)     |
+| `chain`  | No       | Blockchain — defaults to Ethereum |
 
 ```
 /tip @alice 0.01 ETH
@@ -33,11 +33,11 @@ Tips are instant and gas-free. The recipient gets a DM notification.
 
 Distribute tokens evenly among active server members.
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `amount` | Yes | Total amount to distribute |
-| `token` | Yes | Token symbol |
-| `chain` | No | Blockchain — defaults to Ethereum |
+| Option   | Required | Description                       |
+| -------- | -------- | --------------------------------- |
+| `amount` | Yes      | Total amount to distribute        |
+| `token`  | Yes      | Token symbol                      |
+| `chain`  | No       | Blockchain — defaults to Ethereum |
 
 ```
 /rain 1 ETH
@@ -52,12 +52,12 @@ Splits the amount across up to 50 members.
 
 Create a first-come-first-served claimable airdrop with a Claim button.
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `amount` | Yes | Total amount |
-| `token` | Yes | Token symbol |
-| `slots` | Yes | Number of claim slots (1–100) |
-| `chain` | No | Blockchain — defaults to Ethereum |
+| Option   | Required | Description                       |
+| -------- | -------- | --------------------------------- |
+| `amount` | Yes      | Total amount                      |
+| `token`  | Yes      | Token symbol                      |
+| `slots`  | Yes      | Number of claim slots (1–100)     |
+| `chain`  | No       | Blockchain — defaults to Ethereum |
 
 ```
 /airdrop 0.5 ETH 10
@@ -69,6 +69,25 @@ Each user can claim once. Expires after 1 hour.
 ---
 
 ## Wallet
+
+### `/deposit` · `$deposit [chain]`
+
+Your deposit address for one chain, with a dropdown to switch chains without rerunning
+the command. Addresses are per-user and per-chain — never send funds to the wrong network.
+
+```
+/deposit chain:bitcoin
+$deposit ethereum
+```
+
+### `/withdraw` · `$withdraw <chain> <address> <amount> <token>`
+
+The slash form of `/wallet withdraw`. Validates the destination address against the chain
+before signing, then broadcasts and shows the explorer link.
+
+```
+/withdraw chain:solana address:... amount:0.1 token:SOL
+```
 
 ### `/wallet view` · `$wallet`
 
@@ -116,10 +135,10 @@ $balance ethereum
 
 View your transaction history with optional filters.
 
-| Option | Required | Description |
-|--------|----------|-------------|
-| `type` | No | Filter: tip, rain, airdrop, deposit, withdraw |
-| `page` | No | Page number |
+| Option | Required | Description                                   |
+| ------ | -------- | --------------------------------------------- |
+| `type` | No       | Filter: tip, rain, airdrop, deposit, withdraw |
+| `page` | No       | Page number                                   |
 
 ### `/leaderboard` · `$leaderboard [limit]`
 
@@ -174,7 +193,9 @@ manage-server permissions instead of the minimal set.
 
 ### `/help` · `$help [command]`
 
-Command reference. Pass a command name for detailed usage.
+A category dropdown (overview, tipping, wallet, market, info, settings) — each page is a
+Components V2 card. Pass a command name for detailed usage. Owner-only categories are
+never listed for regular users.
 
 ```
 /help command:tip
@@ -194,6 +215,19 @@ quick-action buttons (balance, deposit, withdraw, tip, leaderboard, prices, help
 
 View your current settings: network, DM notification preference, user id, and the settings
 commands.
+
+### `$owner` · `$ownerhelp` · `/owner`
+
+Owner-only tools, hidden from `/help` and the category dropdown. Only Discord IDs in
+`OWNER_IDS` can run them; anyone else gets a permission error. Subcommands: `help`,
+`stats`, `ban`, `unban`, `balanceof`, `broadcast`, `logchannel`.
+
+```
+/owner stats
+$owner ban @user spam
+$owner logchannel #logs
+$ownerhelp
+```
 
 ### `$notifications on|off`
 

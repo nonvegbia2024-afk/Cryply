@@ -1,25 +1,12 @@
 import { REST, Routes } from "discord.js";
 import { config } from "../config.js";
 import { logger } from "../utils/logger.js";
+import { loadCommands } from "./commands/registry.js";
 
 export async function deployCommands(): Promise<void> {
-  const commandModules = await Promise.all([
-    import("./commands/wallet.js"),
-    import("./commands/tip.js"),
-    import("./commands/rain.js"),
-    import("./commands/airdrop.js"),
-    import("./commands/balance.js"),
-    import("./commands/history.js"),
-    import("./commands/leaderboard.js"),
-    import("./commands/price.js"),
-    import("./commands/network.js"),
-    import("./commands/help.js"),
-  ]);
+  const commandModules = await loadCommands();
 
-  const commands = commandModules.map((mod) => {
-    const cmd = mod.default;
-    return typeof cmd.data.toJSON === "function" ? cmd.data.toJSON() : cmd.data;
-  });
+  const commands = commandModules.map((cmd) => cmd.data.toJSON());
 
   const rest = new REST({ version: "10" }).setToken(config.discord.token);
 

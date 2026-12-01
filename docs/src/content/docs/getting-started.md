@@ -22,12 +22,13 @@ cp .env.example .env
 
 Fill in `.env`:
 
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `DISCORD_TOKEN` | Yes | Bot token from Discord Developer Portal |
-| `DISCORD_CLIENT_ID` | Yes | Application Client ID |
-| `ALCHEMY_API_KEY` | Yes | Alchemy API key |
-| `ENCRYPTION_SECRET` | Yes | 32-byte hex for wallet encryption |
+| Variable            | Required | Description                                                          |
+| ------------------- | -------- | -------------------------------------------------------------------- |
+| `DISCORD_TOKEN`     | Yes      | Bot token from Discord Developer Portal                              |
+| `DISCORD_CLIENT_ID` | Yes      | Application Client ID                                                |
+| `ALCHEMY_API_KEY`   | Yes      | Alchemy API key                                                      |
+| `ENCRYPTION_SECRET` | Yes      | 32-byte hex for wallet encryption                                    |
+| `OWNER_IDS`         | No       | Comma-separated Discord IDs allowed to run `/owner` and `$ownerhelp` |
 
 Generate `ENCRYPTION_SECRET`:
 

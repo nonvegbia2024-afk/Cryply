@@ -13,9 +13,10 @@ import { registerEvents } from "./events/ready.js";
 import { registerInteractionHandler } from "./events/interactionCreate.js";
 import { registerMessageHandler } from "./events/messageCreate.js";
 import { registerGuildMemberEvents } from "./events/guildMemberAdd.js";
+import { loadCommands } from "./commands/registry.js";
 
 export interface BotCommand {
-  data: { name: string; toJSON?: () => unknown };
+  data: { name: string; toJSON: () => unknown };
   execute: (interaction: ChatInputCommandInteraction) => Promise<void>;
 }
 
@@ -44,27 +45,10 @@ export function createClient(): Client {
 export async function startBot(): Promise<Client> {
   const client = createClient();
 
-  const commandModules = await Promise.all([
-    import("./commands/wallet.js"),
-    import("./commands/tip.js"),
-    import("./commands/rain.js"),
-    import("./commands/airdrop.js"),
-    import("./commands/balance.js"),
-    import("./commands/history.js"),
-    import("./commands/leaderboard.js"),
-    import("./commands/price.js"),
-    import("./commands/network.js"),
-    import("./commands/help.js"),
-    import("./commands/convert.js"),
-    import("./commands/prices.js"),
-    import("./commands/gas.js"),
-    import("./commands/stats.js"),
-    import("./commands/invite.js"),
-  ]);
+  const commandModules = await loadCommands();
 
-  for (const mod of commandModules) {
-    const cmd = mod.default as BotCommand;
-    commands.set((cmd.data as { name: string }).name, cmd);
+  for (const cmd of commandModules) {
+    commands.set(cmd.data.name, cmd);
   }
 
   await client.login(config.discord.token);
