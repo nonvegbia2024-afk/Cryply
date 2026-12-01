@@ -7,8 +7,9 @@ import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
-import * as alchemyApi from "../../blockchain/alchemy.js";
-import { getSolBalance } from "../../blockchain/solana.js";
+import { getOnChainBalances } from "../../core/balance.service.js";
+import { getTokensForChain } from "../../blockchain/tokens.js";
+import { getSupportedChainIds } from "../../blockchain/chains.js";
 import { balanceCard, balancesCard } from "../components/cards.js";
 import { v2Edit } from "../components/ui.js";
 import type { BotCommand } from "../client.js";
@@ -33,7 +34,9 @@ async function execute(
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
   const specificChain = interaction.options.getString("chain");
-  const chains = specificChain ? [specificChain] : CHAIN_IDS;
+  const chains = specificChain
+    ? [specificChain]
+    : getSupportedChainIds(isTestnet);
   const user = await userRepo.findOrCreateUser(interaction.user.id);
 
   if (chains.length === 1) {
@@ -45,64 +48,66 @@ async function execute(
       isTestnet,
     );
 
-    const balances: Array<{
-      symbol: string;
-      amount: string;
-      decimals: number;
-    }> = [];
-
-    // On-chain native balance
-    let nativeBalance: string;
-    if (chain.type === "solana") {
-      nativeBalance = await getSolBalance(address, isTestnet);
-    } else {
-      nativeBalance = await alchemyApi.getBalance(chainId, address, isTestnet);
+    let onChain: Awaited<ReturnType<typeof getOnChainBalances>> = [];
+    try {
+      onChain = await getOnChainBalances(chainId, address, isTestnet);
+    } catch {
+      // RPC hiccups should never hide the internal balance.
     }
 
-    // Internal balance (from tips/rain/airdrops)
-    const internalBalance = await txRepo.getUserBalance(
-      user.id,
-      chainId,
-      "native",
-      isTestnet,
-    );
+    const merged = new Map<
+      string,
+      { symbol: string; amount: string; decimals: number }
+    >();
+    for (const entry of onChain) {
+      merged.set(entry.token, {
+        symbol: entry.symbol,
+        amount: entry.amount,
+        decimals: entry.decimals,
+      });
+    }
 
-    const totalNative = (BigInt(nativeBalance) + internalBalance).toString();
-    balances.push({
-      symbol: chain.nativeToken,
-      amount: totalNative,
-      decimals: chain.nativeDecimals,
-    });
+    // Internal balance (tips, rain, airdrops) is spendable even before it is
+    // withdrawn on-chain, so add it on top of the on-chain amount.
+    const tracked: Array<{ token: string; symbol: string; decimals: number }> =
+      [
+        {
+          token: "native",
+          symbol: chain.nativeToken,
+          decimals: chain.nativeDecimals,
+        },
+        ...getTokensForChain(chainId).map((token) => ({
+          token: token.contractAddress,
+          symbol: token.symbol,
+          decimals: token.decimals,
+        })),
+      ];
 
-    // Token balances (on-chain)
-    if (chain.type === "evm") {
-      try {
-        const tokenBals = await alchemyApi.getTokenBalances(
-          chainId,
-          address,
-          isTestnet,
-        );
-        for (const tb of tokenBals) {
-          const meta = await alchemyApi.getTokenMetadata(
-            chainId,
-            tb.contractAddress,
-            isTestnet,
-          );
-          if (meta.symbol) {
-            balances.push({
-              symbol: meta.symbol,
-              amount: tb.balance,
-              decimals: meta.decimals ?? 18,
-            });
-          }
-        }
-      } catch {
-        // Token balance fetch may fail on some chains
-      }
+    for (const entry of tracked) {
+      const internal = await txRepo.getUserBalance(
+        user.id,
+        chainId,
+        entry.token,
+        isTestnet,
+      );
+      if (internal <= 0n) continue;
+
+      const existing = merged.get(entry.token);
+      merged.set(entry.token, {
+        symbol: existing?.symbol ?? entry.symbol,
+        amount: (BigInt(existing?.amount ?? 0) + internal).toString(),
+        decimals: existing?.decimals ?? entry.decimals,
+      });
     }
 
     await interaction.editReply(
-      v2Edit(balanceCard({ chainId, balances, isTestnet })),
+      v2Edit(
+        balanceCard({
+          chainId,
+          balances: [...merged.values()],
+          isTestnet,
+        }),
+      ),
     );
   } else {
     // Summary across all chains (internal balances)

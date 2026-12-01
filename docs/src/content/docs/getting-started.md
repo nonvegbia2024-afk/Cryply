@@ -41,7 +41,23 @@ openssl rand -hex 32
 npx prisma db push
 ```
 
-For PostgreSQL, set `DATABASE_URL` to your connection string and update `prisma/schema.prisma` to use `provider = "postgresql"`.
+For PostgreSQL, set `DATABASE_URL` to your connection string and update
+`prisma/schema.prisma` to use `provider = "postgresql"`.
+
+### Upgrading from Hodlr
+
+Nothing to do. The default SQLite file is `cryply.db`; on startup the bot rewrites a
+`DATABASE_URL` that still points at `hodlr.db` and copies the existing database (with
+its `-wal`/`-shm` sidecars) to `cryply.db` before Prisma connects. The old file stays
+behind as a backup. Run the same check manually with:
+
+```bash
+npm run db:rename
+```
+
+Startup also repairs data written by older builds: Solana wallet addresses that were
+lowercased (base58 is case-sensitive) are re-derived from the stored key, and legacy
+mixed-case token contract keys are lowercased so balances line up again.
 
 ## Register Slash Commands
 

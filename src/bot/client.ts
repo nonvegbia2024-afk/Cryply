@@ -55,6 +55,11 @@ export async function startBot(): Promise<Client> {
     import("./commands/price.js"),
     import("./commands/network.js"),
     import("./commands/help.js"),
+    import("./commands/convert.js"),
+    import("./commands/prices.js"),
+    import("./commands/gas.js"),
+    import("./commands/stats.js"),
+    import("./commands/invite.js"),
   ]);
 
   for (const mod of commandModules) {

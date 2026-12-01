@@ -28,7 +28,11 @@ import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
 import { getLeaderboardUSD } from "../../core/leaderboard.service.js";
 import { getPrice } from "../../core/price.service.js";
-import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
+import {
+  CHAIN_IDS,
+  getChain,
+  getSupportedChainIds,
+} from "../../blockchain/chains.js";
 import { formatTokenAmount, formatUsd } from "../../utils/format.js";
 
 const PRICE_SYMBOLS = ["ETH", "SOL", "AVAX", "POL", "ARB", "OP", "USDC", "BTC"];
@@ -165,7 +169,7 @@ async function btnWallet(interaction: ButtonInteraction): Promise<void> {
   const isTestnet = network === "testnet";
 
   const wallets: Array<{ chain: string; address: string }> = [];
-  for (const chainId of CHAIN_IDS) {
+  for (const chainId of getSupportedChainIds(isTestnet)) {
     const wallet = await getOrCreateWallet(
       interaction.user.id,
       chainId,

@@ -3,12 +3,14 @@ import {
   SlashCommandBuilder,
   type ChatInputCommandInteraction,
 } from "discord.js";
-import { ethers } from "ethers";
-import { PublicKey } from "@solana/web3.js";
 import { getAllWallets, getOrCreateWallet } from "../../core/wallet.service.js";
 import { withdraw } from "../../core/withdraw.service.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
+import {
+  addressValidationError,
+  isValidAddress,
+} from "../../blockchain/address.js";
 import { findToken } from "../../blockchain/tokens.js";
 import { parseTokenAmount } from "../../utils/format.js";
 import {
@@ -129,20 +131,11 @@ async function execute(
       .toUpperCase();
     const chain = getChain(chainId);
 
-    if (chain.type === "solana") {
-      try {
-        new PublicKey(toAddress);
-      } catch {
-        await interaction.editReply(
-          v2Edit(errorCard("Invalid Solana address.")),
-        );
-        return;
-      }
-    } else {
-      if (!ethers.isAddress(toAddress)) {
-        await interaction.editReply(v2Edit(errorCard("Invalid EVM address.")));
-        return;
-      }
+    if (!isValidAddress(chainId, toAddress)) {
+      await interaction.editReply(
+        v2Edit(errorCard(addressValidationError(chainId))),
+      );
+      return;
     }
 
     let token = "native";

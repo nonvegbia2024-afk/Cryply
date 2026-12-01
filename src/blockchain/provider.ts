@@ -1,6 +1,6 @@
 import { ethers } from "ethers";
 import { config } from "../config.js";
-import { getNetworkConfig } from "./chains.js";
+import { requireNetwork } from "./chains.js";
 
 const providers = new Map<string, ethers.JsonRpcProvider>();
 
@@ -11,7 +11,7 @@ export function getEvmProvider(
   const key = `${chainId}:${isTestnet}`;
   let provider = providers.get(key);
   if (!provider) {
-    const net = getNetworkConfig(chainId, isTestnet);
+    const net = requireNetwork(chainId, isTestnet);
     const url = `https://${net.rpcSuffix}.g.alchemy.com/v2/${config.alchemy.apiKey}`;
     provider = new ethers.JsonRpcProvider(url);
     providers.set(key, provider);

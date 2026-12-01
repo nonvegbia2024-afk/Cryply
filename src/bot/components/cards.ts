@@ -180,14 +180,21 @@ export function walletCard(params: {
     params.isTestnet,
   );
 
+  const fields = [
+    { label: "Address", value: `\`\`\`\n${params.address}\n\`\`\`` },
+    { label: "Network", value: networkLabel(params.isTestnet) },
+  ];
+  if (explorerUrl) {
+    fields.push({
+      label: "Explorer",
+      value: `[View on explorer](${explorerUrl})`,
+    });
+  }
+
   return chainCard(params.chain)
     .setTitle(`${chain.name} wallet`)
     .setDescription(params.description ?? "Receive funds on this chain.")
-    .addFields(
-      { label: "Address", value: `\`\`\`\n${params.address}\n\`\`\`` },
-      { label: "Network", value: networkLabel(params.isTestnet) },
-      { label: "Explorer", value: `[View on explorer](${explorerUrl})` },
-    )
+    .addFields(...fields)
     .setFooter(
       `${BRAND.name} | ${chain.nativeToken} | ${networkLabel(params.isTestnet)}`,
     );
@@ -230,20 +237,27 @@ export function depositCard(params: {
     params.isTestnet,
   );
 
+  const fields = [
+    {
+      label: `${chain.name} address`,
+      value: `\`\`\`\n${params.address}\n\`\`\``,
+    },
+    { label: "Network", value: networkLabel(params.isTestnet) },
+  ];
+  if (explorerUrl) {
+    fields.push({
+      label: "Explorer",
+      value: `[View on explorer](${explorerUrl})`,
+    });
+  }
+
   return chainCard(params.chain)
     .setTitle("Deposit")
     .setDescription(
       `Send **${chain.nativeToken}** or any supported token on **${chain.name}** to the address below. ` +
         "Your balance updates after the network confirms it.",
     )
-    .addFields(
-      {
-        label: `${chain.name} address`,
-        value: `\`\`\`\n${params.address}\n\`\`\``,
-      },
-      { label: "Network", value: networkLabel(params.isTestnet) },
-      { label: "Explorer", value: `[View on explorer](${explorerUrl})` },
-    )
+    .addFields(...fields)
     .setFooter(
       `Only send ${chain.name} assets to this address | ${BRAND.name}`,
     );
@@ -496,12 +510,13 @@ export function helpCard(params: {
   return brandCard()
     .setTitle(BRAND.name)
     .setDescription(
-      `${BRAND.tagline} Crypto tipping across **8 chains**, on mainnet and testnet.`,
+      `${BRAND.tagline} Crypto tipping across **${params.chains.length} chains**, on mainnet and testnet.`,
     )
     .addFields(
       { label: "Tipping", value: "`/tip` `/rain` `/airdrop`" },
       { label: "Wallet", value: "`/wallet` `/balance`" },
-      { label: "Info", value: "`/history` `/leaderboard` `/price`" },
+      { label: "Info", value: "`/history` `/leaderboard` `/price` `/prices`" },
+      { label: "Tools", value: "`/convert` `/gas` `/stats` `/invite`" },
       { label: "Settings", value: "`/network` `/help`" },
       {
         label: "Prefix commands",
@@ -603,4 +618,65 @@ export function securityCard(params: {
     .addFields(...params.fields)
     .setTimestamp()
     .setFooter(BRAND.name);
+}
+
+// ---------------------------------------------------------------------------
+// Tools: convert, gas, invite
+// ---------------------------------------------------------------------------
+
+export function convertCard(params: {
+  amount: string;
+  from: string;
+  to: string;
+  result: string;
+  rate: string;
+}): Card {
+  return brandCard()
+    .setTitle("Conversion")
+    .setDescription(
+      `**${params.amount} ${params.from}** = **${params.result} ${params.to}**`,
+    )
+    .addFields(
+      { label: "Rate", value: params.rate },
+      { label: "Source", value: "CoinGecko spot price" },
+    )
+    .setFooter(`${BRAND.name} | quotes refresh every minute`);
+}
+
+export function gasCard(params: {
+  rows: Array<{ chain: string; fee: string; note: string }>;
+  isTestnet: boolean;
+}): Card {
+  const card = brandCard()
+    .setTitle("Network fees")
+    .setDescription(
+      `Current cost of a simple transfer per chain on **${networkLabel(params.isTestnet)}**. ` +
+        "Fees move with network demand.",
+    );
+
+  if (params.rows.length === 0) {
+    card.addFields({ label: "Unavailable", value: "No fee data right now." });
+  } else {
+    card.addFields(
+      ...params.rows.map((row) => ({
+        label: row.chain,
+        value: `${row.fee} | ${row.note}`,
+      })),
+    );
+  }
+
+  return card.setFooter(`${BRAND.name} | estimates only`);
+}
+
+export function inviteCard(params: { url: string; permissions: string }): Card {
+  return brandCard()
+    .setTitle("Add Cryply to your server")
+    .setDescription(
+      "Tip, rain, airdrop, and self-custodial wallets with BTC, LTC, ETH, SOL, TRX, POL, USDT and more.",
+    )
+    .addFields(
+      { label: "Invite", value: `[Add Cryply](${params.url})` },
+      { label: "Permissions", value: params.permissions },
+    )
+    .setFooter(`${BRAND.name} | no unicode emoji, ever`);
 }

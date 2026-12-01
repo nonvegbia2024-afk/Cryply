@@ -6,6 +6,16 @@ import * as txRepo from "../database/repositories/transaction.repo.js";
 import { getChain, getExplorerTxUrl } from "../blockchain/chains.js";
 import { getEvmProvider, waitForTransaction } from "../blockchain/provider.js";
 import { transferSol, transferSplToken } from "../blockchain/solana.js";
+import { sendUtxo } from "../blockchain/utxo.js";
+import {
+  sendTrc20,
+  sendTron,
+  waitForTronTransaction,
+} from "../blockchain/tron.js";
+import {
+  addressValidationError,
+  isValidAddress,
+} from "../blockchain/address.js";
 import { getPrivateKey } from "./wallet.service.js";
 import { TXN_TYPES, SECURITY_LIMITS } from "../utils/constants.js";
 import { formatTokenAmount } from "../utils/format.js";
@@ -40,6 +50,26 @@ export async function withdraw(
   const chain = getChain(chainId);
   const user = await userRepo.findOrCreateUser(discordId);
 
+  if (isTestnet && !chain.testnet) {
+    return {
+      success: false,
+      error: `${chain.name} is only available on mainnet right now. Switch with /network mainnet.`,
+      chain: chainId,
+      amount,
+      tokenSymbol,
+    };
+  }
+
+  if (!isValidAddress(chainId, toAddress)) {
+    return {
+      success: false,
+      error: addressValidationError(chainId),
+      chain: chainId,
+      amount,
+      tokenSymbol,
+    };
+  }
+
   const balance = await txRepo.getUserBalance(
     user.id,
     chainId,
@@ -73,7 +103,38 @@ export async function withdraw(
   let txHash: string;
 
   try {
-    if (chain.type === "solana") {
+    if (chain.type === "utxo") {
+      txHash = await sendUtxo({
+        chainId,
+        isTestnet,
+        privateKeyHex: pk,
+        fromAddress: wallet.address,
+        toAddress,
+        amount: amountBigInt,
+      });
+    } else if (chain.type === "tron") {
+      if (token === "native") {
+        txHash = await sendTron({
+          chainId,
+          isTestnet,
+          privateKeyHex: pk,
+          fromAddress: wallet.address,
+          toAddress,
+          amount: amountBigInt,
+        });
+      } else {
+        txHash = await sendTrc20({
+          chainId,
+          isTestnet,
+          privateKeyHex: pk,
+          fromAddress: wallet.address,
+          toAddress,
+          contract: token,
+          amount: amountBigInt,
+        });
+      }
+      await waitForTronTransaction(chainId, isTestnet, txHash);
+    } else if (chain.type === "solana") {
       const keypair = Keypair.fromSecretKey(Buffer.from(pk, "hex"));
       if (token === "native") {
         txHash = await transferSol(keypair, toAddress, amountBigInt, isTestnet);

@@ -48,6 +48,11 @@ export const SECURITY_LIMITS = {
     polygon: "100000000000000000", // 0.1 POL
     // Solana — 0.001 SOL
     solana: "1000000", // 0.001 SOL (1,000,000 lamports)
+    // UTXO chains — 1,000 sats / 10,000 litoshi minimum to avoid dust credits
+    bitcoin: "1000",
+    litecoin: "10000",
+    // Tron — 0.1 TRX
+    tron: "100000",
   } as Record<string, string>,
 
   largeDepositRaw: {
@@ -60,6 +65,9 @@ export const SECURITY_LIMITS = {
     avalanche: "5000000000000000000", // 5 AVAX
     polygon: "10000000000000000000000", // 10,000 POL
     solana: "1000000000", // 1 SOL
+    bitcoin: "10000000", // 0.1 BTC
+    litecoin: "100000000", // 1 LTC
+    tron: "1000000000", // 1,000 TRX
   } as Record<string, string>,
 
   largeWithdrawRaw: {
@@ -71,6 +79,9 @@ export const SECURITY_LIMITS = {
     avalanche: "5000000000000000000", // 5 AVAX
     polygon: "10000000000000000000000", // 10,000 POL
     solana: "1000000000", // 1 SOL
+    bitcoin: "10000000", // 0.1 BTC
+    litecoin: "100000000", // 1 LTC
+    tron: "1000000000", // 1,000 TRX
   } as Record<string, string>,
 };
 
@@ -86,6 +97,9 @@ export const COLORS = {
   neutral: 0x4f545c,
   evm: 0x627eea,
   solana: 0x14f195,
+  bitcoin: 0xf7931a,
+  litecoin: 0x345d9d,
+  tron: 0xff060a,
 } as const;
 
 export const TXN_TYPES = {

@@ -21,6 +21,10 @@ export const config = {
     apiKey: required("ALCHEMY_API_KEY"),
     webhookSigningKey: process.env.ALCHEMY_WEBHOOK_SIGNING_KEY || "",
   },
+  tron: {
+    // Optional: TronGrid raises its rate limits when this header is present.
+    apiKey: process.env.TRON_API_KEY || "",
+  },
   encryption: {
     secret: required("ENCRYPTION_SECRET"),
   },

@@ -2,7 +2,7 @@
 
 > Tip crypto. Instantly.
 
-A Discord crypto tipping bot powered by [Alchemy](https://www.alchemy.com/). Send tips, rain tokens, create airdrops, deposit and withdraw across **8 blockchains** with full **testnet** and **mainnet** support.
+A Discord crypto tipping bot powered by [Alchemy](https://www.alchemy.com/). Send tips, rain tokens, create airdrops, deposit and withdraw across **10 blockchains** — Bitcoin, Litecoin, Ethereum, Solana, Tron, Polygon and more — with mainnet and testnet support.
 
 The entire in-Discord UI is built with **Components V2** — containers, accent colors, sections, separators and action rows. No embeds, and no unicode emoji anywhere in the interface (custom emoji can be layered on later).
 
@@ -20,22 +20,46 @@ The entire in-Discord UI is built with **Components V2** — containers, accent 
 | History | `/history` | — | Transaction history with filters |
 | Leaderboard | `/leaderboard` | `$leaderboard` | Top tippers |
 | Price | `/price` | `$price` | Live token prices with 24h change |
+| Prices | `/prices` | `$prices` | Market overview for the majors |
+| Convert | `/convert` | `$convert` | Coin ⇄ coin and coin ⇄ USD quotes |
+| Gas | `/gas` | `$gas` | Transfer cost on every supported chain |
+| Stats | `/stats` | `$stats` | Users, wallets, volume, uptime |
+| Invite | `/invite` | `$invite` | Add Cryply to another server |
 | Network | `/network` | `$network` | Toggle mainnet / testnet |
 | Help | `/help` | `$help` | Command reference |
 | Overview | — | `$cryply` | Bot stats and quick-action buttons |
 
 ## Supported Chains
 
-| Chain | Mainnet | Testnet | Native |
-|-------|---------|---------|--------|
-| Ethereum | Yes | Sepolia | ETH |
-| Polygon | Yes | Amoy | POL |
-| Arbitrum | Yes | Sepolia | ETH |
-| Optimism | Yes | Sepolia | ETH |
-| Base | Yes | Sepolia | ETH |
-| zkSync | Yes | Sepolia | ETH |
-| Avalanche | Yes | Fuji | AVAX |
-| Solana | Yes | Devnet | SOL |
+| Chain | Mainnet | Testnet | Native | Address format |
+|-------|---------|---------|--------|----------------|
+| Bitcoin | Yes | Testnet3 | BTC | Native segwit (`bc1...`) |
+| Litecoin | Yes | — | LTC | Native segwit (`ltc1...`) |
+| Ethereum | Yes | Sepolia | ETH | EVM (`0x...`) |
+| Solana | Yes | Devnet | SOL | Base58 |
+| Tron | Yes | Nile | TRX | Base58 (`T...`) |
+| Polygon | Yes | Amoy | POL | EVM (`0x...`) |
+| Arbitrum | Yes | Sepolia | ETH | EVM (`0x...`) |
+| Optimism | Yes | Sepolia | ETH | EVM (`0x...`) |
+| Base | Yes | Sepolia | ETH | EVM (`0x...`) |
+| zkSync | Yes | Sepolia | ETH | EVM (`0x...`) |
+| Avalanche | Yes | Fuji | AVAX | EVM (`0x...`) |
+
+Stablecoins are supported on every chain that has them: USDC and USDT on Ethereum,
+Polygon, Arbitrum, Optimism, Base, zkSync, Avalanche and Solana (SPL), and USDT on
+Tron (TRC20). See `src/blockchain/tokens.ts` for the full contract registry.
+
+### How each chain family is read
+
+| Family | Balances | Deposits | Withdrawals |
+|--------|----------|----------|-------------|
+| EVM | Alchemy SDK | Alchemy webhook + `getAssetTransfers` poll | `ethers` + Alchemy RPC |
+| Solana | `@solana/web3.js` | `getSignaturesForAddress` poll (SOL + SPL) | `transferSol` / `transferSplToken` |
+| Bitcoin / Litecoin | Esplora (`mempool.space`, `litecoinspace.org`) | address tx poll, credited after 1 confirmation | PSBT (BIP84 segwit), fee from `fee-estimates` |
+| Tron | TronGrid account API | TronGrid `/v1/accounts/.../transactions` + TRC20 endpoint | TronGrid `createtransaction` / `triggersmartcontract` |
+
+No API keys are required for Bitcoin, Litecoin, or Tron: they use the chains' public
+HTTP APIs.
 
 ## UI — Components V2
 
@@ -105,14 +129,18 @@ Requires **discord.js 14.19+** for Components V2 (this repo pins `^14.28.1`).
 | `DISCORD_GUILD_ID` | No | — | Dev mode: restrict commands to one guild |
 | `ALCHEMY_API_KEY` | Yes | — | Alchemy API key |
 | `ALCHEMY_WEBHOOK_SIGNING_KEY` | No | — | Optional: verify incoming Alchemy webhooks |
+| `TRON_API_KEY` | No | — | Optional TronGrid key for higher rate limits |
 | `ENCRYPTION_SECRET` | Yes | — | 32-byte hex string for AES-256-GCM key encryption |
 | `DATABASE_URL` | No | `file:/app/data/cryply.db` | SQLite or Postgres URL |
 | `API_PORT` | No | `3000` | HTTP server port |
 | `API_HOST` | No | `0.0.0.0` | HTTP server host |
 | `DEFAULT_NETWORK` | No | `mainnet` | Default network for new users |
 
-> Renaming note: the default SQLite file is now `cryply.db`. If you already have data in
-> `hodlr.db`, either point `DATABASE_URL` at the old file or copy it to the new name.
+> Database rename note: the SQLite file is now `cryply.db`. The bot migrates itself — on
+> startup `prepareDatabaseUrl()` rewrites a `DATABASE_URL` that still points at
+> `hodlr.db` and copies the existing database (including `-wal`/`-shm` sidecars) to
+> `cryply.db` before Prisma connects. The old file is kept as a backup. To run the same
+> check manually, use `npm run db:rename`.
 
 Generate `ENCRYPTION_SECRET`:
 
@@ -127,7 +155,7 @@ src/
 ├── index.ts              # Entry point — DB, API, poller, bot
 ├── config.ts             # Env config
 ├── bot/
-│   ├── commands/         # 10 slash commands
+│   ├── commands/         # 15 slash commands
 │   ├── prefix/           # Prefix command router ($)
 │   ├── events/           # ready, interactionCreate, messageCreate, guildMemberAdd
 │   └── components/       # Components V2 cards, ui primitives, buttons
@@ -183,6 +211,7 @@ npm start
 npm run dev           # Hot-reload dev server
 npm run build         # TypeScript compile
 npm run deploy-commands  # Register slash commands
+npm run db:rename     # Migrate hodlr.db -> cryply.db (also runs automatically at startup)
 npm run db:migrate    # Run Prisma migrations
 npm run db:generate   # Regenerate Prisma client
 npm run format        # Prettier

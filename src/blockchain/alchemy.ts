@@ -1,6 +1,6 @@
 import { Alchemy, Network } from "alchemy-sdk";
 import { config } from "../config.js";
-import { CHAINS, getNetworkConfig } from "./chains.js";
+import { CHAINS, getNetworkConfig, requireNetwork } from "./chains.js";
 import { logger } from "../utils/logger.js";
 
 const clients = new Map<string, Alchemy>();
@@ -13,7 +13,10 @@ export function getAlchemy(chainId: string, isTestnet: boolean): Alchemy {
   const key = clientKey(chainId, isTestnet);
   let client = clients.get(key);
   if (!client) {
-    const net = getNetworkConfig(chainId, isTestnet);
+    const net = requireNetwork(chainId, isTestnet);
+    if (!net.network) {
+      throw new Error(`${chainId} is not served by Alchemy`);
+    }
     client = new Alchemy({
       apiKey: config.alchemy.apiKey,
       network: net.network,
@@ -91,8 +94,14 @@ export async function validateAlchemyConnection(): Promise<void> {
 export function getAllAlchemyNetworks(): { chainId: string; network: Network; isTestnet: boolean }[] {
   const networks: { chainId: string; network: Network; isTestnet: boolean }[] = [];
   for (const [chainId, chain] of Object.entries(CHAINS)) {
-    networks.push({ chainId, network: chain.mainnet.network, isTestnet: false });
-    networks.push({ chainId, network: chain.testnet.network, isTestnet: true });
+    const mainnet = getNetworkConfig(chainId, false);
+    if (mainnet?.network) {
+      networks.push({ chainId, network: mainnet.network, isTestnet: false });
+    }
+    const testnet = getNetworkConfig(chainId, true);
+    if (testnet?.network) {
+      networks.push({ chainId, network: testnet.network, isTestnet: true });
+    }
   }
   return networks;
 }

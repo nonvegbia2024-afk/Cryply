@@ -4,6 +4,8 @@ description: Complete reference for all Cryply slash and prefix commands
 ---
 
 All commands are available as Discord slash commands (`/command`) and prefix commands (`$command`).
+Every chain in [Supported Chains](/chains/) works with every wallet command: Bitcoin and
+Litecoin (`bc1...`/`ltc1...`), Solana, Tron (`T...`) and all EVM chains.
 
 ## Tipping
 
@@ -96,7 +98,9 @@ $withdraw ethereum 0x... 0.01 ETH
 
 ### `/balance` · `$balance [chain]`
 
-Check your balances. Without a chain, shows internal (tip/rain) balances across all chains. Specify a chain for a full on-chain view including ERC20 tokens.
+Check your balances. Without a chain, shows internal (tip/rain) balances across all
+chains. Specify a chain for a full on-chain view including ERC20, SPL and TRC20 tokens —
+internal balances are added on top of the on-chain amount for each asset.
 
 ```
 /balance
@@ -127,6 +131,26 @@ Live USD price and 24h change. Supported: ETH, SOL, AVAX, POL, ARB, OP, USDC, US
 
 ---
 
+### `/prices` · `$prices [tokens]`
+
+Market overview card for the majors. Defaults to BTC, ETH, SOL, LTC, TRX, POL; pass a
+space separated list to quote up to ten symbols.
+
+### `/convert` · `$convert <amount> <from> <to>`
+
+Coin to coin and coin to USD conversion at the live spot price.
+
+```
+/convert 0.5 btc usd
+$convert 250 usdt eth
+```
+
+### `/gas` · `$gas`
+
+Cost of a simple transfer on every chain supported by your current network: gwei and
+native cost on EVM chains, sat/vB estimates for Bitcoin and Litecoin, the flat Solana
+fee, and the Tron energy price. Handy before a withdrawal.
+
 ## Settings
 
 ### `/network` · `$network [mainnet|testnet]`
@@ -138,6 +162,15 @@ View or switch your network. All commands respect your network setting. Omit the
 $network mainnet
 $network
 ```
+
+### `/stats` · `$stats`
+
+Bot-wide usage: users, wallets, transaction counts, tips, tracked chains and uptime.
+
+### `/invite` · `$invite`
+
+Invite link for adding Cryply to another server. Pass `admin:true` to request
+manage-server permissions instead of the minimal set.
 
 ### `/help` · `$help [command]`
 

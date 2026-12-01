@@ -25,6 +25,11 @@ const data = new SlashCommandBuilder()
         { name: "history", value: "history" },
         { name: "leaderboard", value: "leaderboard" },
         { name: "price", value: "price" },
+        { name: "prices", value: "prices" },
+        { name: "convert", value: "convert" },
+        { name: "gas", value: "gas" },
+        { name: "stats", value: "stats" },
+        { name: "invite", value: "invite" },
         { name: "network", value: "network" },
       ),
   );
@@ -69,6 +74,29 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
     usage: "/price <token>",
     description:
       "Check the current USD price and 24h change for any supported token.",
+  },
+  prices: {
+    usage: "/prices [tokens]",
+    description:
+      "Market overview for the majors: BTC, ETH, SOL, LTC, TRX, POL and more.",
+  },
+  convert: {
+    usage: "/convert <amount> <from> <to>",
+    description:
+      "Convert between coins or USD at the current spot price. Example: `/convert 50 usdt btc`",
+  },
+  gas: {
+    usage: "/gas",
+    description:
+      "Compare the cost of a simple transfer on every supported chain before you withdraw.",
+  },
+  stats: {
+    usage: "/stats",
+    description: "Cryply usage stats: users, wallets, transactions, uptime.",
+  },
+  invite: {
+    usage: "/invite",
+    description: "Get the link to add Cryply to another server.",
   },
   network: {
     usage: "/network [mainnet|testnet]",

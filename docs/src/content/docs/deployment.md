@@ -17,6 +17,12 @@ docker-compose logs -f cryply
 
 The compose file mounts a persistent volume at `/app/data` for SQLite and runs health checks on `/health`.
 
+> Upgrading from Hodlr: the SQLite file is now `cryply.db`. The bot copies an existing
+> `hodlr.db` (and its `-wal`/`-shm` sidecars) to the new name on startup, so a volume
+> that already contains `hodlr.db` keeps its data. If your old stack used a differently
+> named Docker volume, mount it at `/app/data` here — the file at `/app/data/hodlr.db`
+> is picked up automatically.
+
 ### Dockerfile only
 
 ```bash

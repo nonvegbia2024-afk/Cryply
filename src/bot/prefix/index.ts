@@ -5,8 +5,6 @@ import {
   type GuildMember,
   type ButtonInteraction,
 } from "discord.js";
-import { ethers } from "ethers";
-import { PublicKey } from "@solana/web3.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import { findToken } from "../../blockchain/tokens.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
@@ -36,10 +34,18 @@ import {
   getLeaderboardTips,
 } from "../../core/leaderboard.service.js";
 import { getPrice, getPrices } from "../../core/price.service.js";
+import { convertAmount } from "../../core/convert.service.js";
+import { getNetworkFees } from "../../core/fee.service.js";
+import { buildInviteUrl } from "../../core/invite.service.js";
+import { prisma } from "../../database/client.js";
 import { withdraw } from "../../core/withdraw.service.js";
 import { createAirdrop, claimAirdrop } from "../../core/airdrop.service.js";
-import * as alchemyApi from "../../blockchain/alchemy.js";
-import { getSolBalance } from "../../blockchain/solana.js";
+import { getOnChainBalances } from "../../core/balance.service.js";
+import { getTokensForChain } from "../../blockchain/tokens.js";
+import {
+  addressValidationError,
+  isValidAddress,
+} from "../../blockchain/address.js";
 import {
   parseTokenAmount,
   formatTokenAmount,
@@ -52,11 +58,16 @@ import {
   brandCard,
   commandHelpCard,
   depositCard,
+  convertCard,
   errorCard,
+  gasCard,
   helpCard,
+  inviteCard,
   leaderboardCard,
   networkCard,
   priceCard,
+  pricesCard,
+  statsCard,
   rainCard,
   settingsCard,
   successCard,
@@ -138,6 +149,27 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
     usage: `${PREFIX}privatekey <chain>`,
     description:
       "Export your private key for a chain. DMs only — type CONFIRM when prompted.",
+  },
+  convert: {
+    usage: `${PREFIX}convert <amount> <from> <to>`,
+    description:
+      "Convert between coins or USD. Example: `$convert 0.5 btc usd`",
+  },
+  prices: {
+    usage: `${PREFIX}prices [tokens]`,
+    description: "Market overview for BTC, ETH, SOL, LTC, TRX, POL and more.",
+  },
+  gas: {
+    usage: `${PREFIX}gas`,
+    description: "Current transfer fee for every supported chain.",
+  },
+  stats: {
+    usage: `${PREFIX}stats`,
+    description: "Cryply usage and uptime stats.",
+  },
+  invite: {
+    usage: `${PREFIX}invite`,
+    description: "Get the link to add Cryply to another server.",
   },
   cryply: {
     usage: `${PREFIX}cryply`,
@@ -280,6 +312,16 @@ export async function handlePrefixCommand(message: Message): Promise<void> {
       return handleNotifications(message, args);
     case "privatekey":
       return handlePrivateKey(message, args);
+    case "convert":
+      return handleConvert(message, args);
+    case "prices":
+      return handlePrices(message, args);
+    case "gas":
+      return handleGas(message);
+    case "stats":
+      return handleStats(message);
+    case "invite":
+      return handleInvite(message);
     // admin
     case "admin":
       return handleAdminCommand(message, args);
@@ -522,61 +564,56 @@ async function handleBalance(message: Message, args: string[]): Promise<void> {
       specificChain,
       isTestnet,
     );
-    const balances: Array<{
-      symbol: string;
-      amount: string;
-      decimals: number;
-    }> = [];
+    let onChain: Awaited<ReturnType<typeof getOnChainBalances>> = [];
+    try {
+      onChain = await getOnChainBalances(specificChain, address, isTestnet);
+    } catch {
+      // RPC hiccups should never hide the internal balance.
+    }
 
-    let nativeBalance: string;
-    if (chain.type === "solana") {
-      nativeBalance = await getSolBalance(address, isTestnet);
-    } else {
-      nativeBalance = await alchemyApi.getBalance(
+    const merged = new Map<
+      string,
+      { symbol: string; amount: string; decimals: number }
+    >();
+    for (const entry of onChain) {
+      merged.set(entry.token, {
+        symbol: entry.symbol,
+        amount: entry.amount,
+        decimals: entry.decimals,
+      });
+    }
+
+    const tracked: Array<{ token: string; symbol: string; decimals: number }> =
+      [
+        {
+          token: "native",
+          symbol: chain.nativeToken,
+          decimals: chain.nativeDecimals,
+        },
+        ...getTokensForChain(specificChain).map((token) => ({
+          token: token.contractAddress,
+          symbol: token.symbol,
+          decimals: token.decimals,
+        })),
+      ];
+
+    for (const entry of tracked) {
+      const internal = await txRepo.getUserBalance(
+        user.id,
         specificChain,
-        address,
+        entry.token,
         isTestnet,
       );
+      if (internal <= 0n) continue;
+      const existing = merged.get(entry.token);
+      merged.set(entry.token, {
+        symbol: existing?.symbol ?? entry.symbol,
+        amount: (BigInt(existing?.amount ?? 0) + internal).toString(),
+        decimals: existing?.decimals ?? entry.decimals,
+      });
     }
 
-    const internalBalance = await txRepo.getUserBalance(
-      user.id,
-      specificChain,
-      "native",
-      isTestnet,
-    );
-    const totalNative = (BigInt(nativeBalance) + internalBalance).toString();
-    balances.push({
-      symbol: chain.nativeToken,
-      amount: totalNative,
-      decimals: chain.nativeDecimals,
-    });
-
-    if (chain.type === "evm") {
-      try {
-        const tokenBals = await alchemyApi.getTokenBalances(
-          specificChain,
-          address,
-          isTestnet,
-        );
-        for (const tb of tokenBals) {
-          const meta = await alchemyApi.getTokenMetadata(
-            specificChain,
-            tb.contractAddress,
-            isTestnet,
-          );
-          if (meta.symbol) {
-            balances.push({
-              symbol: meta.symbol,
-              amount: tb.balance,
-              decimals: meta.decimals ?? 18,
-            });
-          }
-        }
-      } catch {
-        // Token balance fetch may fail on some chains
-      }
-    }
+    const balances = [...merged.values()];
 
     await message.reply(
       v2(balanceCard({ chainId: specificChain, balances, isTestnet })),
@@ -818,28 +855,14 @@ async function handleWithdrawFlow(
 
   const chain = getChain(chainId);
 
-  if (chain.type === "solana") {
-    try {
-      new PublicKey(toAddress);
-    } catch {
-      const errCard = errorCard("Invalid Solana address");
-      if (shouldRedirect) {
-        await message.author.send(v2(errCard)).catch(() => {});
-      } else {
-        await message.reply(v2(errCard));
-      }
-      return;
+  if (!isValidAddress(chainId, toAddress)) {
+    const errCard = errorCard(addressValidationError(chainId));
+    if (shouldRedirect) {
+      await message.author.send(v2(errCard)).catch(() => {});
+    } else {
+      await message.reply(v2(errCard));
     }
-  } else {
-    if (!ethers.isAddress(toAddress)) {
-      const errCard = errorCard("Invalid EVM address");
-      if (shouldRedirect) {
-        await message.author.send(v2(errCard)).catch(() => {});
-      } else {
-        await message.reply(v2(errCard));
-      }
-      return;
-    }
+    return;
   }
 
   const amount = parseFloat(amountStr);
@@ -1447,7 +1470,7 @@ async function handleCryply(message: Message): Promise<void> {
       brandCard()
         .setTitle(BRAND.name)
         .setDescription(
-          `Instant crypto tipping across 8 chains.\n\n` +
+          `Instant crypto tipping across 10 chains.\n\n` +
             `**Your network:** ${networkName(isTestnet)}\n` +
             `Use \`${PREFIX}network mainnet\` or \`${PREFIX}network testnet\` to switch.`,
         )
@@ -1460,8 +1483,7 @@ async function handleCryply(message: Message): Promise<void> {
           },
           {
             label: "Chains",
-            value:
-              "Ethereum | Polygon | Arbitrum | Optimism | Base | zkSync | Avalanche | Solana",
+            value: CHAIN_IDS.map((id) => getChain(id).name).join(" | "),
           },
         )
         .setFooter(`${BRAND.name} | use ${PREFIX}help for all commands`),
@@ -1675,10 +1697,129 @@ async function getWalletForChainByDiscordId(
 ) {
   const user = await userRepo.getUser(discordId);
   if (!user) return null;
-  const { prisma } = await import("../../database/client.js");
   return prisma.wallet.findUnique({
     where: {
       userId_chain_isTestnet: { userId: user.id, chain: chainId, isTestnet },
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// CONVERT / PRICES / GAS / STATS / INVITE
+// ---------------------------------------------------------------------------
+
+async function handleConvert(message: Message, args: string[]): Promise<void> {
+  const [amountArg, from, to] = args;
+
+  if (!amountArg || !from || !to) {
+    await message.reply(
+      v2(errorCard(`Usage: \`${COMMAND_HELP.convert.usage}\``)),
+    );
+    return;
+  }
+
+  const amount = Number(amountArg);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    await message.reply(v2(errorCard("Amount must be a positive number.")));
+    return;
+  }
+
+  const result = await convertAmount(amount, from, to);
+  if (!result.ok) {
+    await message.reply(v2(errorCard(result.error ?? "Conversion failed.")));
+    return;
+  }
+
+  await message.reply(
+    v2(
+      convertCard({
+        amount: result.amount,
+        from: result.from,
+        to: result.to,
+        result: result.result!,
+        rate: result.rate!,
+      }),
+    ),
+  );
+}
+
+async function handlePrices(message: Message, args: string[]): Promise<void> {
+  const symbols =
+    args.length > 0
+      ? args.map((symbol) => symbol.toUpperCase()).slice(0, 10)
+      : ["BTC", "ETH", "SOL", "LTC", "TRX", "POL"];
+
+  const prices = await getPrices(symbols);
+  if (prices.size === 0) {
+    await message.reply(
+      v2(errorCard("Price data is unavailable right now. Try again shortly.")),
+    );
+    return;
+  }
+
+  const rows = symbols
+    .filter((symbol) => prices.has(symbol))
+    .map((symbol) => {
+      const info = prices.get(symbol)!;
+      const price =
+        info.price >= 1
+          ? `$${info.price.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+          : `$${info.price.toLocaleString("en-US", { maximumFractionDigits: 8 })}`;
+      return {
+        symbol,
+        price,
+        change: `${info.change24h >= 0 ? "+" : ""}${info.change24h.toFixed(2)}%`,
+      };
+    });
+
+  await message.reply(v2(pricesCard({ rows })));
+}
+
+async function handleGas(message: Message): Promise<void> {
+  const network = await userRepo.getUserNetwork(message.author.id);
+  const isTestnet = network === "testnet";
+  const rows = await getNetworkFees(isTestnet);
+  await message.reply(v2(gasCard({ rows, isTestnet })));
+}
+
+async function handleStats(message: Message): Promise<void> {
+  const [users, wallets, transactions, tips] = await Promise.all([
+    prisma.user.count(),
+    prisma.wallet.count(),
+    prisma.transaction.count(),
+    prisma.transaction.count({ where: { type: "tip" } }),
+  ]);
+
+  const uptimeMs = activeClient?.uptime ?? 0;
+  const minutes = Math.floor(uptimeMs / 60_000);
+  const uptime =
+    minutes >= 1_440
+      ? `${Math.floor(minutes / 1_440)}d ${Math.floor((minutes % 1_440) / 60)}h`
+      : minutes >= 60
+        ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
+        : `${minutes}m`;
+
+  await message.reply(
+    v2(
+      statsCard({
+        title: `${BRAND.name} stats`,
+        fields: [
+          { label: "Users", value: `**${users.toLocaleString()}**` },
+          { label: "Wallets", value: `**${wallets.toLocaleString()}**` },
+          {
+            label: "Transactions",
+            value: `**${transactions.toLocaleString()}**`,
+          },
+          { label: "Tips", value: `**${tips.toLocaleString()}**` },
+          { label: "Chains", value: `**${CHAIN_IDS.length}**` },
+          { label: "Uptime", value: uptime },
+        ],
+        footer: `${BRAND.name} | live from the database`,
+      }),
+    ),
+  );
+}
+
+async function handleInvite(message: Message): Promise<void> {
+  await message.reply(v2(inviteCard(buildInviteUrl(false))));
 }
