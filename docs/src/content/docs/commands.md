@@ -11,6 +11,9 @@ Litecoin (`bc1...`/`ltc1...`), Solana, Tron (`T...`) and all EVM chains.
 
 ### `/tip` · `$tip @user <amount> <token> [chain]`
 
+Any supported token works, including stablecoins: `usdt`, `usdc`, `dai`. `tether` is
+accepted as an alias for `usdt`.
+
 Send an instant off-chain tip to another user.
 
 | Option   | Required | Description                       |
@@ -104,7 +107,9 @@ $wallet deposit solana
 
 ### `/wallet withdraw` · `$withdraw <chain> <address> <amount> <token>`
 
-Withdraw tokens to an external wallet address. The transaction is signed and broadcast on-chain.
+Withdraw tokens to an external wallet address. The transaction is signed and broadcast
+on-chain. Stablecoins withdraw as their real token (ERC-20, TRC-20 or SPL), for example
+`withdraw chain:tron address:T... amount:25 token:USDT`.
 
 ```
 /wallet withdraw chain:ethereum address:0x... amount:0.01 token:ETH

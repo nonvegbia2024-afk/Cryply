@@ -10,7 +10,7 @@ import {
   getChain,
   resolveChainId,
 } from "../../blockchain/chains.js";
-import { findToken } from "../../blockchain/tokens.js";
+import { findToken, normalizeTokenSymbol } from "../../blockchain/tokens.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import * as airdropRepo from "../../database/repositories/airdrop.repo.js";
@@ -410,7 +410,7 @@ async function handleTip(message: Message, args: string[]): Promise<void> {
     return;
   }
 
-  const tokenSymbol = tokenRaw.toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(tokenRaw);
   const requestedChain = chainArg ? resolveChainId(chainArg) : "ethereum";
 
   if (!requestedChain) {
@@ -889,7 +889,7 @@ async function handleWithdrawFlow(
     return;
   }
 
-  const tokenSymbol = tokenRaw.toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(tokenRaw);
   const network = await userRepo.getUserNetwork(message.author.id);
   const isTestnet = network === "testnet";
 
@@ -1006,7 +1006,7 @@ async function handleRain(message: Message, args: string[]): Promise<void> {
     return;
   }
 
-  const tokenSymbol = tokenRaw.toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(tokenRaw);
   const requestedChain = chainArg ? resolveChainId(chainArg) : "ethereum";
 
   if (!requestedChain) {
@@ -1172,7 +1172,7 @@ async function handleAirdrop(message: Message, args: string[]): Promise<void> {
     return;
   }
 
-  const tokenSymbol = tokenRaw.toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(tokenRaw);
   const requestedChain = chainArg ? resolveChainId(chainArg) : "ethereum";
 
   if (!requestedChain) {

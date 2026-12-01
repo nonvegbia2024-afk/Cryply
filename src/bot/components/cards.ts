@@ -4,6 +4,7 @@ import {
   getExplorerTxUrl,
 } from "../../blockchain/chains.js";
 import { BRAND, COLORS } from "../../utils/constants.js";
+import { getTokensForChain } from "../../blockchain/tokens.js";
 import type { HelpCategory } from "../help-content.js";
 import { formatTokenAmount, truncateAddress } from "../../utils/format.js";
 import { Card, networkLabel, progressBar } from "./ui.js";
@@ -192,6 +193,15 @@ export function walletCard(params: {
     });
   }
 
+  // One address receives both the native coin and every supported token.
+  const tokens = getTokensForChain(params.chain).map((token) => token.symbol);
+  if (tokens.length > 0) {
+    fields.push({
+      label: "Tokens accepted here",
+      value: `${chain.nativeToken}, ${tokens.join(", ")}`,
+    });
+  }
+
   return chainCard(params.chain)
     .setTitle(`${chain.name} wallet`)
     .setDescription(params.description ?? "Receive funds on this chain.")
@@ -249,6 +259,15 @@ export function depositCard(params: {
     fields.push({
       label: "Explorer",
       value: `[View on explorer](${explorerUrl})`,
+    });
+  }
+
+  // One address receives both the native coin and every supported token.
+  const tokens = getTokensForChain(params.chain).map((token) => token.symbol);
+  if (tokens.length > 0) {
+    fields.push({
+      label: "Tokens accepted here",
+      value: `${chain.nativeToken}, ${tokens.join(", ")}`,
     });
   }
 

@@ -26,6 +26,7 @@ import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import * as configRepo from "../../database/repositories/config.repo.js";
 import { prisma } from "../../database/client.js";
+import { getInternalBalances } from "../../core/balance.service.js";
 import { formatTokenAmount } from "../../utils/format.js";
 import {
   balancesCard,
@@ -219,31 +220,10 @@ async function adminBalanceof(message: Message, args: string[]): Promise<void> {
   }
 
   const chains = chainArg ? [chainArg] : CHAIN_IDS;
-  const entries: Array<{
-    chainId: string;
-    amount: string;
-    decimals: number;
-    symbol: string;
-  }> = [];
-
-  for (const chainId of chains) {
-    if (!CHAIN_IDS.includes(chainId)) continue;
-    const chain = getChain(chainId);
-    const bal = await txRepo.getUserBalance(
-      user.id,
-      chainId,
-      "native",
-      isTestnet,
-    );
-    if (bal > 0n || chainArg) {
-      entries.push({
-        chainId,
-        amount: bal.toString(),
-        decimals: chain.nativeDecimals,
-        symbol: chain.nativeToken,
-      });
-    }
-  }
+  const entries = await getInternalBalances(user.id, isTestnet, {
+    chainIds: chains,
+    includeZero: Boolean(chainArg),
+  });
 
   const card = balancesCard({ balances: entries, isTestnet }).setTitle(
     `Balance | ${target.username}`,

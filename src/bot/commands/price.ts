@@ -13,7 +13,7 @@ const data = new SlashCommandBuilder()
   .addStringOption((opt) =>
     opt
       .setName("token")
-      .setDescription("Token symbol (e.g. ETH, SOL, USDC)")
+      .setDescription("Token symbol (e.g. BTC, ETH, SOL, USDT)")
       .setRequired(true),
   );
 

@@ -33,6 +33,7 @@ import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
 import { getLeaderboardUSD } from "../../core/leaderboard.service.js";
+import { getInternalBalances } from "../../core/balance.service.js";
 import { getPrice } from "../../core/price.service.js";
 import {
   CHAIN_IDS,
@@ -149,31 +150,7 @@ async function btnBalance(interaction: ButtonInteraction): Promise<void> {
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
   const user = await userRepo.findOrCreateUser(interaction.user.id);
-
-  const entries: Array<{
-    chainId: string;
-    amount: string;
-    decimals: number;
-    symbol: string;
-  }> = [];
-
-  for (const chainId of CHAIN_IDS) {
-    const chain = getChain(chainId);
-    const bal = await txRepo.getUserBalance(
-      user.id,
-      chainId,
-      "native",
-      isTestnet,
-    );
-    if (bal > 0n) {
-      entries.push({
-        chainId,
-        amount: bal.toString(),
-        decimals: chain.nativeDecimals,
-        symbol: chain.nativeToken,
-      });
-    }
-  }
+  const entries = await getInternalBalances(user.id, isTestnet);
 
   await interaction.editReply(
     v2Edit(balancesCard({ balances: entries, isTestnet })),

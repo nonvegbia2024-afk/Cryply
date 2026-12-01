@@ -19,7 +19,11 @@ import {
   getTronTrc20Transfers,
   tronAddressToHex,
 } from "../blockchain/tron.js";
-import { getTokensForChain } from "../blockchain/tokens.js";
+import {
+  getTokensForChain,
+  resolveTokenDecimals,
+  normalizeTokenSymbol,
+} from "../blockchain/tokens.js";
 import { TXN_TYPES, SECURITY_LIMITS } from "../utils/constants.js";
 import { formatTokenAmount } from "../utils/format.js";
 import { logger } from "../utils/logger.js";
@@ -191,11 +195,23 @@ export async function processWebhookDeposit(
     if (!wallet) continue;
 
     const chain = getChain(wallet.chain);
-    const tokenSymbol = activity.asset || chain.nativeToken;
+    const tokenSymbol = normalizeTokenSymbol(
+      activity.asset || chain.nativeToken,
+    );
     const token = activity.rawContract?.address?.toLowerCase() || "native";
+
+    // Token amounts need the token's own decimals (USDT is 6, its host chain
+    // is 18), otherwise a 10 USDT deposit would be credited as 10 * 10^12.
+    const decimals = resolveTokenDecimals({
+      chainId: wallet.chain,
+      token,
+      symbol: tokenSymbol,
+      fallback: chain.nativeDecimals,
+    });
+
     const rawAmount = activity.rawContract
       ? activity.rawContract.rawValue
-      : Math.floor(activity.value * 10 ** chain.nativeDecimals).toString();
+      : Math.floor(activity.value * 10 ** decimals).toString();
 
     const created = await creditDeposit({
       userId: wallet.userId,
@@ -203,7 +219,7 @@ export async function processWebhookDeposit(
       token,
       tokenSymbol,
       rawAmount,
-      decimals: chain.nativeDecimals,
+      decimals,
       txHash: activity.hash,
       isTestnet: wallet.isTestnet,
       address: toAddress,
@@ -266,14 +282,22 @@ async function pollEvmChain(
         const floatValue = transfer.value as number | null;
 
         const token = rawContractAddress || "native";
-        const tokenSymbol = (transfer.asset as string) || chain.nativeToken;
+        const tokenSymbol = normalizeTokenSymbol(
+          (transfer.asset as string) || chain.nativeToken,
+        );
+        const decimals = resolveTokenDecimals({
+          chainId,
+          token,
+          symbol: tokenSymbol,
+          fallback: chain.nativeDecimals,
+        });
 
         let rawAmount: string;
         if (rawContractValue) {
           rawAmount = BigInt(rawContractValue).toString();
         } else if (floatValue != null) {
           rawAmount = BigInt(
-            Math.round(floatValue * 10 ** chain.nativeDecimals),
+            Math.round(floatValue * 10 ** decimals),
           ).toString();
         } else {
           continue;
@@ -285,7 +309,7 @@ async function pollEvmChain(
           token,
           tokenSymbol,
           rawAmount,
-          decimals: chain.nativeDecimals,
+          decimals,
           txHash: hash,
           isTestnet,
           address: wallet.address,

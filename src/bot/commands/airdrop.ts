@@ -9,7 +9,7 @@ import { createAirdrop, claimAirdrop } from "../../core/airdrop.service.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as airdropRepo from "../../database/repositories/airdrop.repo.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
-import { findToken } from "../../blockchain/tokens.js";
+import { findToken, normalizeTokenSymbol } from "../../blockchain/tokens.js";
 import { parseTokenAmount, formatTokenAmount } from "../../utils/format.js";
 import { airdropCard, errorCard, successCard } from "../components/cards.js";
 import { airdropClaimButton } from "../components/buttons.js";
@@ -28,7 +28,10 @@ const data = new SlashCommandBuilder()
       .setMinValue(0.000001),
   )
   .addStringOption((opt) =>
-    opt.setName("token").setDescription("Token symbol").setRequired(true),
+    opt
+      .setName("token")
+      .setDescription("Token: native coin, USDT, USDC, DAI and more")
+      .setRequired(true),
   )
   .addIntegerOption((opt) =>
     opt
@@ -53,9 +56,9 @@ async function execute(
   await interaction.deferReply();
 
   const amount = interaction.options.getNumber("amount", true);
-  const tokenSymbol = interaction.options
-    .getString("token", true)
-    .toUpperCase();
+  const tokenSymbol = normalizeTokenSymbol(
+    interaction.options.getString("token", true).trim(),
+  );
   const slots = interaction.options.getInteger("slots", true);
   const chainId = interaction.options.getString("chain") || "ethereum";
   const network = await userRepo.getUserNetwork(interaction.user.id);
