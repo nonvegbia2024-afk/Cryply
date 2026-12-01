@@ -1,7 +1,11 @@
-import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
+import {
+  MessageFlags,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
-import { successEmbed, brandEmbed } from "../components/embeds.js";
-import { EMOJIS } from "../../utils/constants.js";
+import { successCard, networkCard } from "../components/cards.js";
+import { v2Edit } from "../components/ui.js";
 import type { BotCommand } from "../client.js";
 
 const data = new SlashCommandBuilder()
@@ -17,8 +21,10 @@ const data = new SlashCommandBuilder()
       ),
   );
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  await interaction.deferReply({ ephemeral: true });
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const mode = interaction.options.getString("mode") as
     | "mainnet"
@@ -27,29 +33,25 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
 
   if (!mode) {
     const current = await userRepo.getUserNetwork(interaction.user.id);
-    const emoji = current === "testnet" ? EMOJIS.testnet : EMOJIS.mainnet;
-    await interaction.editReply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`${EMOJIS.network} Current Network`)
-          .setDescription(`You're on **${emoji} ${current}**`),
-      ],
-    });
+    await interaction.editReply(
+      v2Edit(
+        networkCard({ mode: current === "testnet" ? "testnet" : "mainnet" }),
+      ),
+    );
     return;
   }
 
   await userRepo.findOrCreateUser(interaction.user.id);
   await userRepo.setUserNetwork(interaction.user.id, mode);
 
-  const emoji = mode === "testnet" ? EMOJIS.testnet : EMOJIS.mainnet;
-  await interaction.editReply({
-    embeds: [
-      successEmbed(
-        "Network Switched",
-        `Now using **${emoji} ${mode}**. All commands will use ${mode} endpoints.`,
+  await interaction.editReply(
+    v2Edit(
+      successCard(
+        "Network switched",
+        `You are now using **${mode}**. All commands will use ${mode} endpoints.`,
       ),
-    ],
-  });
+    ),
+  );
 }
 
 export default { data, execute } satisfies BotCommand;

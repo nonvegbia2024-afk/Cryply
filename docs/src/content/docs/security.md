@@ -1,6 +1,6 @@
 ---
 title: Security
-description: How Hodlr keeps your crypto safe
+description: How Cryply keeps your crypto safe
 ---
 
 ## Wallet Encryption
@@ -22,7 +22,7 @@ Private keys are only decrypted in memory when signing withdrawal transactions, 
 
 ## Off-Chain Tips
 
-Tips, rain, and airdrops between Hodlr users are **off-chain database transfers**. This means:
+Tips, rain, and airdrops between Cryply users are **off-chain database transfers**. This means:
 
 - No private keys are used for tipping
 - No gas fees
@@ -34,7 +34,7 @@ Tips, rain, and airdrops between Hodlr users are **off-chain database transfers*
 Alchemy deposit webhooks are verified using HMAC-SHA256:
 
 1. Alchemy signs the payload with your webhook signing key
-2. Hodlr recomputes the HMAC and uses timing-safe comparison
+2. Cryply recomputes the HMAC and uses timing-safe comparison
 3. Invalid signatures are rejected with 401
 
 ## Rate Limiting

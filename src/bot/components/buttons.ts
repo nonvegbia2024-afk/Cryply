@@ -2,28 +2,32 @@ import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
+  type MessageActionRowComponentBuilder,
 } from "discord.js";
+
+/**
+ * Button rows for Components V2 containers.
+ * Labels only for now — icon emoji can be layered on later.
+ */
 
 export function airdropClaimButton(
   airdropId: string,
-): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`airdrop_claim:${airdropId}`)
-      .setLabel("Claim Airdrop")
-      .setEmoji("🪂")
+      .setLabel("Claim airdrop")
       .setStyle(ButtonStyle.Success),
   );
 }
 
 export function confirmCancelButtons(
   actionId: string,
-): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`confirm:${actionId}`)
       .setLabel("Confirm")
-      .setEmoji("✅")
       .setStyle(ButtonStyle.Success),
     new ButtonBuilder()
       .setCustomId(`cancel:${actionId}`)
@@ -36,8 +40,8 @@ export function paginationButtons(
   prefix: string,
   currentPage: number,
   totalPages: number,
-): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${prefix}:prev:${currentPage}`)
       .setLabel("Prev")
@@ -56,87 +60,75 @@ export function paginationButtons(
   );
 }
 
-export function tipActionRow(): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+export function tipActionRow(): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId("hodlr:balance")
+      .setCustomId("cryply:balance")
       .setLabel("Balance")
-      .setEmoji("💰")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId("hodlr:leaderboard")
+      .setCustomId("cryply:leaderboard")
       .setLabel("Leaderboard")
-      .setEmoji("🏆")
       .setStyle(ButtonStyle.Secondary),
   );
 }
 
-export function depositActionRow(): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+export function depositActionRow(): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId("hodlr:balance")
-      .setLabel("Check Balance")
-      .setEmoji("💰")
+      .setCustomId("cryply:balance")
+      .setLabel("Check balance")
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId("hodlr:wallet")
-      .setLabel("All Wallets")
-      .setEmoji("👛")
+      .setCustomId("cryply:wallet")
+      .setLabel("All wallets")
       .setStyle(ButtonStyle.Secondary),
   );
 }
 
-export function withdrawActionRow(): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+export function withdrawActionRow(): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId("hodlr:balance")
-      .setLabel("Check Balance")
-      .setEmoji("💰")
+      .setCustomId("cryply:balance")
+      .setLabel("Check balance")
       .setStyle(ButtonStyle.Secondary),
   );
 }
 
-export function hodlrMenuRow1(): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+export function cryplyMenuRow1(): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId("hodlr:balance")
+      .setCustomId("cryply:balance")
       .setLabel("Balance")
-      .setEmoji("💰")
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId("hodlr:deposit")
+      .setCustomId("cryply:deposit")
       .setLabel("Deposit")
-      .setEmoji("📥")
       .setStyle(ButtonStyle.Primary),
     new ButtonBuilder()
-      .setCustomId("hodlr:withdraw_info")
+      .setCustomId("cryply:withdraw_info")
       .setLabel("Withdraw")
-      .setEmoji("📤")
       .setStyle(ButtonStyle.Primary),
   );
 }
 
-export function hodlrMenuRow2(): ActionRowBuilder<ButtonBuilder> {
-  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+export function cryplyMenuRow2(): ActionRowBuilder<MessageActionRowComponentBuilder> {
+  return new ActionRowBuilder<MessageActionRowComponentBuilder>().addComponents(
     new ButtonBuilder()
-      .setCustomId("hodlr:tip_info")
+      .setCustomId("cryply:tip_info")
       .setLabel("Tip")
-      .setEmoji("💸")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId("hodlr:leaderboard")
+      .setCustomId("cryply:leaderboard")
       .setLabel("Leaderboard")
-      .setEmoji("🏆")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId("hodlr:prices")
+      .setCustomId("cryply:prices")
       .setLabel("Prices")
-      .setEmoji("📊")
       .setStyle(ButtonStyle.Secondary),
     new ButtonBuilder()
-      .setCustomId("hodlr:help")
+      .setCustomId("cryply:help")
       .setLabel("Help")
-      .setEmoji("❓")
       .setStyle(ButtonStyle.Secondary),
   );
 }

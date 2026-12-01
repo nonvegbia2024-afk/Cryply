@@ -1,12 +1,17 @@
-import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
-import { brandEmbed } from "../components/embeds.js";
-import { BRAND, EMOJIS } from "../../utils/constants.js";
+import {
+  MessageFlags,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
+import { commandHelpCard, helpCard } from "../components/cards.js";
+import { v2Ephemeral } from "../components/ui.js";
+import { PREFIX } from "../../utils/constants.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import type { BotCommand } from "../client.js";
 
 const data = new SlashCommandBuilder()
   .setName("help")
-  .setDescription("Learn how to use Hodlr")
+  .setDescription("Learn how to use Cryply")
   .addStringOption((opt) =>
     opt
       .setName("command")
@@ -26,7 +31,8 @@ const data = new SlashCommandBuilder()
 
 const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   wallet: {
-    usage: "/wallet view | /wallet deposit <chain> | /wallet withdraw <chain> <address> <amount> <token>",
+    usage:
+      "/wallet view | /wallet deposit <chain> | /wallet withdraw <chain> <address> <amount> <token>",
     description:
       "View wallets, get a deposit address, or withdraw tokens to an external address.",
   },
@@ -61,7 +67,8 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   },
   price: {
     usage: "/price <token>",
-    description: "Check the current USD price and 24h change for any supported token.",
+    description:
+      "Check the current USD price and 24h change for any supported token.",
   },
   network: {
     usage: "/network [mainnet|testnet]",
@@ -70,62 +77,36 @@ const COMMAND_HELP: Record<string, { usage: string; description: string }> = {
   },
 };
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
   const specificCmd = interaction.options.getString("command");
 
   if (specificCmd && COMMAND_HELP[specificCmd]) {
     const help = COMMAND_HELP[specificCmd];
-    await interaction.reply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`/${specificCmd}`)
-          .addFields(
-            { name: "Usage", value: `\`${help.usage}\``, inline: false },
-            { name: "Description", value: help.description, inline: false },
-          ),
-      ],
-      ephemeral: true,
-    });
+    await interaction.reply(
+      v2Ephemeral(
+        commandHelpCard({
+          name: specificCmd,
+          usage: help.usage,
+          description: help.description,
+        }),
+      ),
+    );
     return;
   }
 
-  const chainList = CHAIN_IDS.map((c) => {
-    const ch = getChain(c);
-    return `${ch.emoji} ${ch.name} (${ch.nativeToken})`;
-  }).join("\n");
-
-  const embed = brandEmbed()
-    .setTitle(`${BRAND.name} — ${BRAND.tagline}`)
-    .setDescription("A modern crypto tipping bot supporting 8 chains, testnet & mainnet.")
-    .addFields(
-      {
-        name: `${EMOJIS.tip} Tipping`,
-        value: "`/tip` `/rain` `/airdrop`",
-        inline: true,
-      },
-      {
-        name: `${EMOJIS.wallet} Wallet`,
-        value: "`/wallet` `/balance`",
-        inline: true,
-      },
-      {
-        name: `${EMOJIS.history} Info`,
-        value: "`/history` `/leaderboard` `/price`",
-        inline: true,
-      },
-      {
-        name: `${EMOJIS.network} Settings`,
-        value: "`/network` `/help`",
-        inline: true,
-      },
-      {
-        name: "Supported Chains",
-        value: chainList,
-        inline: false,
-      },
-    );
-
-  await interaction.reply({ embeds: [embed], ephemeral: true });
+  await interaction.reply(
+    v2Ephemeral(
+      helpCard({
+        chains: CHAIN_IDS.map((chainId) => {
+          const chain = getChain(chainId);
+          return { name: chain.name, nativeToken: chain.nativeToken };
+        }),
+        prefix: PREFIX,
+      }),
+    ),
+  );
 }
 
 export default { data, execute } satisfies BotCommand;

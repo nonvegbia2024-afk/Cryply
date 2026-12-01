@@ -1,6 +1,6 @@
 ---
 title: Commands
-description: Complete reference for all Hodlr slash and prefix commands
+description: Complete reference for all Cryply slash and prefix commands
 ---
 
 All commands are available as Discord slash commands (`/command`) and prefix commands (`$command`).
@@ -147,3 +147,29 @@ Command reference. Pass a command name for detailed usage.
 /help command:tip
 $help withdraw
 ```
+
+---
+
+## Overview
+
+### `$cryply`
+
+Prefix-only overview card: bot-wide stats, your current network, supported chains, and
+quick-action buttons (balance, deposit, withdraw, tip, leaderboard, prices, help).
+
+### `$config`
+
+View your current settings: network, DM notification preference, user id, and the settings
+commands.
+
+### `$notifications on|off`
+
+Toggle DM notifications for tips, rain, airdrops and deposits.
+
+---
+
+## Interface
+
+All bot output is rendered with **Components V2**: parallel-safe containers with accent
+colors, separators and action rows. There are no embeds, and no unicode emoji are used in
+the UI — buttons and cards are text-only for now.

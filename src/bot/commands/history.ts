@@ -1,11 +1,24 @@
-import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
+import {
+  MessageFlags,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getChain } from "../../blockchain/chains.js";
-import { brandEmbed, errorEmbed } from "../components/embeds.js";
-import { EMOJIS, LIMITS } from "../../utils/constants.js";
+import { historyCard } from "../components/cards.js";
+import { v2Edit } from "../components/ui.js";
+import { LIMITS } from "../../utils/constants.js";
 import { formatTokenAmount, timeAgo } from "../../utils/format.js";
 import type { BotCommand } from "../client.js";
+
+const TYPE_LABELS: Record<string, string> = {
+  tip: "Tip",
+  rain: "Rain",
+  airdrop: "Airdrop",
+  deposit: "Deposit",
+  withdraw: "Withdrawal",
+};
 
 const data = new SlashCommandBuilder()
   .setName("history")
@@ -26,8 +39,10 @@ const data = new SlashCommandBuilder()
     opt.setName("page").setDescription("Page number").setMinValue(1),
   );
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  await interaction.deferReply({ ephemeral: true });
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
@@ -43,43 +58,42 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     offset,
   });
 
-  if (transactions.length === 0) {
-    await interaction.editReply({
-      embeds: [
-        brandEmbed()
-          .setTitle(`${EMOJIS.history} Transaction History`)
-          .setDescription("No transactions found."),
-      ],
-    });
-    return;
-  }
+  const lines = transactions.map(
+    (tx: {
+      type: string;
+      chain: string;
+      senderId: string | null;
+      amount: string;
+      tokenSymbol: string;
+      createdAt: Date;
+    }) => {
+      const chain = getChain(tx.chain);
+      const isSender = tx.senderId === user.id;
+      const direction = isSender ? "sent" : "received";
+      const label = TYPE_LABELS[tx.type] ?? tx.type;
 
-  const typeEmojis: Record<string, string> = {
-    tip: EMOJIS.tip,
-    rain: EMOJIS.rain,
-    airdrop: EMOJIS.airdrop,
-    deposit: EMOJIS.deposit,
-    withdraw: EMOJIS.withdraw,
-  };
+      return (
+        `**${label}** | ${direction} ` +
+        `**${formatTokenAmount(tx.amount, chain.nativeDecimals)} ${tx.tokenSymbol}** ` +
+        `| ${chain.name} | ${timeAgo(tx.createdAt)}`
+      );
+    },
+  );
 
-  const lines = transactions.map((tx: { type: string; chain: string; senderId: string | null; amount: string; tokenSymbol: string; createdAt: Date }) => {
-    const emoji = typeEmojis[tx.type] || "📝";
-    const chain = getChain(tx.chain);
-    const isSender = tx.senderId === user.id;
-    const direction = isSender ? "→ Sent" : "← Received";
-    const time = timeAgo(tx.createdAt);
-
-    return `${emoji} **${tx.type.toUpperCase()}** ${direction} ${formatTokenAmount(tx.amount, chain.nativeDecimals)} ${tx.tokenSymbol} on ${chain.emoji} ${chain.name} — ${time}`;
-  });
-
-  const embed = brandEmbed()
-    .setTitle(`${EMOJIS.history} Transaction History`)
-    .setDescription(lines.join("\n"))
-    .setFooter({
-      text: `Page ${page} — ${isTestnet ? "Testnet" : "Mainnet"}`,
-    });
-
-  await interaction.editReply({ embeds: [embed] });
+  await interaction.editReply(
+    v2Edit(
+      historyCard({
+        lines,
+        page,
+        totalPages: Math.max(
+          1,
+          Math.ceil((offset + lines.length) / LIMITS.maxHistoryPerPage),
+        ),
+        isTestnet,
+        filter: type ? (TYPE_LABELS[type] ?? type) : undefined,
+      }),
+    ),
+  );
 }
 
 export default { data, execute } satisfies BotCommand;

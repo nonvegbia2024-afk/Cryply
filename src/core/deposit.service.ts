@@ -11,7 +11,7 @@ import { logger } from "../utils/logger.js";
 import { logSecurityEvent } from "../utils/security.js";
 import type { AlchemyWebhookEvent } from "../blockchain/webhooks.js";
 import { dmUser, logToAllChannels } from "../bot/notifications.js";
-import { brandEmbed } from "../bot/components/embeds.js";
+import { depositNoticeCard } from "../bot/components/cards.js";
 
 const lastProcessedBlock = new Map<string, string>();
 
@@ -30,39 +30,35 @@ async function notifyDeposit(params: {
   });
   if (!prismaUser) return;
 
-  const chain = getChain(params.chainId);
   const formatted = formatTokenAmount(params.rawAmount, params.decimals);
-  const txUrl = getExplorerTxUrl(params.chainId, params.txHash, params.isTestnet);
-  const networkLabel = params.isTestnet ? "🟡 Testnet" : "🟢 Mainnet";
+  const txUrl = getExplorerTxUrl(
+    params.chainId,
+    params.txHash,
+    params.isTestnet,
+  );
 
-  const embed = brandEmbed()
-    .setColor(0x00ff88)
-    .setTitle("📥 Deposit Confirmed")
-    .setDescription(
-      `Your deposit landed on ${chain.emoji} **${chain.name}**. Your balance has been updated.`,
-    )
-    .addFields(
-      { name: "💰 Amount", value: `\`${formatted} ${params.tokenSymbol}\``, inline: true },
-      { name: "⛓️ Chain", value: `${chain.emoji} ${chain.name}`, inline: true },
-      { name: "🌐 Network", value: networkLabel, inline: true },
-      { name: "🔗 Transaction", value: `[View on Explorer](${txUrl})`, inline: false },
-    )
-    .setFooter({ text: "Hodlr" });
-
-  await dmUser(prismaUser.discordId, [embed]);
+  await dmUser(prismaUser.discordId, [
+    depositNoticeCard({
+      formatted,
+      tokenSymbol: params.tokenSymbol,
+      chainId: params.chainId,
+      txUrl,
+      isTestnet: params.isTestnet,
+      forUser: true,
+    }),
+  ]);
 
   // Log to all configured guild log channels
-  const logEmbed = brandEmbed()
-    .setColor(0x00ff88)
-    .setTitle("📥 Deposit Received")
-    .setDescription(`<@${prismaUser.discordId}> deposited **${formatted} ${params.tokenSymbol}** on ${chain.emoji} ${chain.name}`)
-    .addFields(
-      { name: "Amount", value: `\`${formatted} ${params.tokenSymbol}\``, inline: true },
-      { name: "Chain", value: `${chain.emoji} ${chain.name}`, inline: true },
-      { name: "Transaction", value: `[Explorer](${txUrl})`, inline: true },
-    )
-    .setFooter({ text: networkLabel });
-  logToAllChannels([logEmbed]).catch(() => {});
+  logToAllChannels([
+    depositNoticeCard({
+      formatted,
+      tokenSymbol: params.tokenSymbol,
+      chainId: params.chainId,
+      txUrl,
+      isTestnet: params.isTestnet,
+      forUser: false,
+    }),
+  ]).catch(() => {});
 }
 
 export async function processWebhookDeposit(
@@ -149,7 +145,12 @@ export async function processWebhookDeposit(
 
     credited++;
     logger.info(
-      { address: toAddress, chain: wallet.chain, txHash: activity.hash, amount: rawAmount },
+      {
+        address: toAddress,
+        chain: wallet.chain,
+        txHash: activity.hash,
+        amount: rawAmount,
+      },
       "Deposit credited via webhook",
     );
   }
@@ -157,7 +158,10 @@ export async function processWebhookDeposit(
   return { credited };
 }
 
-async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> {
+async function pollEvmChain(
+  chainId: string,
+  isTestnet: boolean,
+): Promise<void> {
   const wallets = await walletRepo.getWalletsByChain(chainId, isTestnet);
   if (wallets.length === 0) return;
 
@@ -189,7 +193,9 @@ async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> 
         order: "desc" as never,
       } as never);
 
-      for (const transfer of (result as unknown as { transfers: Record<string, unknown>[] }).transfers) {
+      for (const transfer of (
+        result as unknown as { transfers: Record<string, unknown>[] }
+      ).transfers) {
         const hash = transfer.hash as string;
         if (!hash) continue;
 
@@ -201,8 +207,13 @@ async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> 
         });
         if (existing) continue;
 
-        const rawContractAddress = (transfer.rawContract as Record<string, string> | null)?.address?.toLowerCase() || null;
-        const rawContractValue = (transfer.rawContract as Record<string, string> | null)?.value || null;
+        const rawContractAddress =
+          (
+            transfer.rawContract as Record<string, string> | null
+          )?.address?.toLowerCase() || null;
+        const rawContractValue =
+          (transfer.rawContract as Record<string, string> | null)?.value ||
+          null;
         const floatValue = transfer.value as number | null;
 
         const token = rawContractAddress || "native";
@@ -212,7 +223,9 @@ async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> 
         if (rawContractValue) {
           rawAmount = BigInt(rawContractValue).toString();
         } else if (floatValue != null) {
-          rawAmount = BigInt(Math.round(floatValue * 10 ** chain.nativeDecimals)).toString();
+          rawAmount = BigInt(
+            Math.round(floatValue * 10 ** chain.nativeDecimals),
+          ).toString();
         } else {
           continue;
         }
@@ -272,12 +285,20 @@ async function pollEvmChain(chainId: string, isTestnet: boolean): Promise<void> 
         }).catch(() => {});
 
         logger.info(
-          { address: wallet.address, chain: chainId, txHash: hash, amount: rawAmount },
+          {
+            address: wallet.address,
+            chain: chainId,
+            txHash: hash,
+            amount: rawAmount,
+          },
           "Deposit credited via polling",
         );
       }
     } catch (err) {
-      logger.error({ err, chain: chainId, address: wallet.address }, "EVM deposit poll failed for wallet");
+      logger.error(
+        { err, chain: chainId, address: wallet.address },
+        "EVM deposit poll failed for wallet",
+      );
     }
   }
 
@@ -382,7 +403,10 @@ async function pollSolanaChain(isTestnet: boolean): Promise<void> {
         );
       }
     } catch (err) {
-      logger.error({ err, address: wallet.address }, "Solana deposit poll failed for wallet");
+      logger.error(
+        { err, address: wallet.address },
+        "Solana deposit poll failed for wallet",
+      );
     }
   }
 }
@@ -398,16 +422,23 @@ async function runPoll(): Promise<void> {
           await pollEvmChain(chainId, isTestnet);
         }
       } catch (err) {
-        logger.error({ err, chain: chainId, isTestnet }, "Chain deposit poll failed");
+        logger.error(
+          { err, chain: chainId, isTestnet },
+          "Chain deposit poll failed",
+        );
       }
     }
   }
 }
 
 export function startDepositPoller(): void {
-  runPoll().catch((err) => logger.error({ err }, "Initial deposit poll failed"));
+  runPoll().catch((err) =>
+    logger.error({ err }, "Initial deposit poll failed"),
+  );
   setInterval(() => {
     runPoll().catch((err) => logger.error({ err }, "Deposit poll failed"));
   }, LIMITS.depositPollIntervalMs).unref();
-  logger.info(`Deposit poller started — interval: ${LIMITS.depositPollIntervalMs}ms`);
+  logger.info(
+    `Deposit poller started — interval: ${LIMITS.depositPollIntervalMs}ms`,
+  );
 }

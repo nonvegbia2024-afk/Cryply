@@ -1,12 +1,16 @@
-import { SlashCommandBuilder, type ChatInputCommandInteraction } from "discord.js";
+import {
+  MessageFlags,
+  SlashCommandBuilder,
+  type ChatInputCommandInteraction,
+} from "discord.js";
 import * as userRepo from "../../database/repositories/user.repo.js";
 import * as txRepo from "../../database/repositories/transaction.repo.js";
 import { getOrCreateWallet } from "../../core/wallet.service.js";
 import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import * as alchemyApi from "../../blockchain/alchemy.js";
 import { getSolBalance } from "../../blockchain/solana.js";
-import { balanceEmbed, brandEmbed, errorEmbed } from "../components/embeds.js";
-import { EMOJIS } from "../../utils/constants.js";
+import { balanceCard, balancesCard } from "../components/cards.js";
+import { v2Edit } from "../components/ui.js";
 import type { BotCommand } from "../client.js";
 
 const data = new SlashCommandBuilder()
@@ -16,11 +20,15 @@ const data = new SlashCommandBuilder()
     opt
       .setName("chain")
       .setDescription("Specific chain (shows all if omitted)")
-      .addChoices(...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c }))),
+      .addChoices(
+        ...CHAIN_IDS.map((c) => ({ name: getChain(c).name, value: c })),
+      ),
   );
 
-async function execute(interaction: ChatInputCommandInteraction): Promise<void> {
-  await interaction.deferReply({ ephemeral: true });
+async function execute(
+  interaction: ChatInputCommandInteraction,
+): Promise<void> {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const network = await userRepo.getUserNetwork(interaction.user.id);
   const isTestnet = network === "testnet";
@@ -31,9 +39,17 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
   if (chains.length === 1) {
     const chainId = chains[0];
     const chain = getChain(chainId);
-    const { address } = await getOrCreateWallet(interaction.user.id, chainId, isTestnet);
+    const { address } = await getOrCreateWallet(
+      interaction.user.id,
+      chainId,
+      isTestnet,
+    );
 
-    const balances: Array<{ symbol: string; amount: string; decimals: number }> = [];
+    const balances: Array<{
+      symbol: string;
+      amount: string;
+      decimals: number;
+    }> = [];
 
     // On-chain native balance
     let nativeBalance: string;
@@ -61,9 +77,17 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
     // Token balances (on-chain)
     if (chain.type === "evm") {
       try {
-        const tokenBals = await alchemyApi.getTokenBalances(chainId, address, isTestnet);
+        const tokenBals = await alchemyApi.getTokenBalances(
+          chainId,
+          address,
+          isTestnet,
+        );
         for (const tb of tokenBals) {
-          const meta = await alchemyApi.getTokenMetadata(chainId, tb.contractAddress, isTestnet);
+          const meta = await alchemyApi.getTokenMetadata(
+            chainId,
+            tb.contractAddress,
+            isTestnet,
+          );
           if (meta.symbol) {
             balances.push({
               symbol: meta.symbol,
@@ -77,16 +101,17 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       }
     }
 
-    await interaction.editReply({
-      embeds: [balanceEmbed({ chainId, balances, isTestnet })],
-    });
+    await interaction.editReply(
+      v2Edit(balanceCard({ chainId, balances, isTestnet })),
+    );
   } else {
-    // Summary across all chains
-    const embed = brandEmbed()
-      .setTitle(`${EMOJIS.wallet} All Balances`)
-      .setDescription(
-        isTestnet ? `${EMOJIS.testnet} Testnet` : `${EMOJIS.mainnet} Mainnet`,
-      );
+    // Summary across all chains (internal balances)
+    const entries: Array<{
+      chainId: string;
+      amount: string;
+      decimals: number;
+      symbol: string;
+    }> = [];
 
     for (const chainId of chains) {
       const chain = getChain(chainId);
@@ -98,22 +123,18 @@ async function execute(interaction: ChatInputCommandInteraction): Promise<void> 
       );
 
       if (internalBalance > 0n) {
-        const { formatTokenAmount } = await import("../../utils/format.js");
-        embed.addFields({
-          name: `${chain.emoji} ${chain.name}`,
-          value: `${formatTokenAmount(internalBalance.toString(), chain.nativeDecimals)} ${chain.nativeToken}`,
-          inline: true,
+        entries.push({
+          chainId,
+          amount: internalBalance.toString(),
+          decimals: chain.nativeDecimals,
+          symbol: chain.nativeToken,
         });
       }
     }
 
-    if (embed.data.fields?.length === 0) {
-      embed.setDescription(
-        `${embed.data.description}\n\nNo balances yet. Use \`/wallet deposit\` to get started!`,
-      );
-    }
-
-    await interaction.editReply({ embeds: [embed] });
+    await interaction.editReply(
+      v2Edit(balancesCard({ balances: entries, isTestnet })),
+    );
   }
 }
 

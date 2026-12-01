@@ -1,9 +1,9 @@
 ---
 title: Supported Chains
-description: All blockchains supported by Hodlr
+description: All blockchains supported by Cryply
 ---
 
-Hodlr supports **8 blockchains** through the [Alchemy](https://www.alchemy.com/) API, each with mainnet and testnet.
+Cryply supports **8 blockchains** through the [Alchemy](https://www.alchemy.com/) API, each with mainnet and testnet.
 
 ## EVM Chains
 
@@ -83,7 +83,7 @@ Hodlr supports **8 blockchains** through the [Alchemy](https://www.alchemy.com/)
 | **Explorer** | [solscan.io](https://solscan.io) |
 | **Testnet Faucet** | [solfaucet.com](https://solfaucet.com/) |
 
-Solana uses a separate wallet format (Ed25519 keypairs) from EVM chains. Hodlr automatically manages this — each user gets both EVM and Solana wallets.
+Solana uses a separate wallet format (Ed25519 keypairs) from EVM chains. Cryply automatically manages this — each user gets both EVM and Solana wallets.
 
 ## Supported Tokens
 

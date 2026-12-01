@@ -1,6 +1,6 @@
 ---
 title: Getting Started
-description: Set up Hodlr in your Discord server
+description: Set up Cryply in your Discord server
 ---
 
 ## Prerequisites
@@ -12,8 +12,8 @@ description: Set up Hodlr in your Discord server
 ## Installation
 
 ```bash
-git clone https://github.com/HiLleywyn/hodlr.git
-cd hodlr
+git clone https://github.com/nonvegbia2024-afk/Cryply.git
+cd Cryply
 npm install
 cp .env.example .env
 ```

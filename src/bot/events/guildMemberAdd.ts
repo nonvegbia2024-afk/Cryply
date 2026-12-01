@@ -1,39 +1,32 @@
 import type { Client, GuildMember } from "discord.js";
-import { brandEmbed } from "../components/embeds.js";
-import { BRAND, EMOJIS, PREFIX } from "../../utils/constants.js";
+import { helpCard } from "../components/cards.js";
+import { v2 } from "../components/ui.js";
+import { BRAND, PREFIX } from "../../utils/constants.js";
+import { CHAIN_IDS, getChain } from "../../blockchain/chains.js";
 import { logger } from "../../utils/logger.js";
 
 export function registerGuildMemberEvents(client: Client): void {
   client.on("guildMemberAdd", async (member: GuildMember) => {
-    logger.debug({ guild: member.guild.id, user: member.id }, "New member joined");
+    logger.debug(
+      { guild: member.guild.id, user: member.id },
+      "New member joined",
+    );
 
     try {
-      await member.send({
-        embeds: [
-          brandEmbed()
-            .setTitle(`${EMOJIS.wallet} Welcome to ${BRAND.name}!`)
-            .setDescription(
-              `**${member.guild.name}** uses **${BRAND.name}** for instant crypto tipping across 8 blockchains.`,
-            )
-            .addFields(
-              {
-                name: "Get started",
-                value: `Use \`/wallet deposit\` or \`${PREFIX}wallet deposit <chain>\` to fund your account.`,
-                inline: false,
-              },
-              {
-                name: "Tip someone",
-                value: `\`/tip @user 0.01 ETH\` or \`${PREFIX}tip @user 0.01 ETH\``,
-                inline: false,
-              },
-              {
-                name: "All commands",
-                value: `\`/help\` or \`${PREFIX}help\``,
-                inline: false,
-              },
-            ),
-        ],
-      });
+      const card = helpCard({
+        chains: CHAIN_IDS.map((chainId) => {
+          const chain = getChain(chainId);
+          return { name: chain.name, nativeToken: chain.nativeToken };
+        }),
+        prefix: PREFIX,
+      })
+        .setTitle(`Welcome to ${BRAND.name}`)
+        .setDescription(
+          `**${member.guild.name}** uses **${BRAND.name}** for instant crypto tipping across 8 blockchains.\n\n` +
+            "Fund a wallet with `/wallet deposit`, then tip anyone with `/tip`.",
+        );
+
+      await member.send(v2(card));
     } catch {
       // DMs disabled
     }

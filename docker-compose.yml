@@ -1,17 +1,17 @@
 version: "3.8"
 
 services:
-  hodlr:
+  cryply:
     build: .
-    container_name: hodlr-bot
+    container_name: cryply-bot
     restart: unless-stopped
     env_file: .env
     ports:
       - "${API_PORT:-3000}:3000"
     volumes:
-      - hodlr-data:/app/data
+      - cryply-data:/app/data
     environment:
-      - DATABASE_URL=file:/app/data/hodlr.db
+      - DATABASE_URL=file:/app/data/cryply.db
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
       interval: 30s
@@ -19,4 +19,4 @@ services:
       retries: 3
 
 volumes:
-  hodlr-data:
+  cryply-data:

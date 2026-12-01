@@ -11,7 +11,6 @@ export interface ChainConfig {
   mainnet: { network: Network; rpcSuffix: string; explorer: string };
   testnet: { network: Network; rpcSuffix: string; explorer: string };
   color: number;
-  emoji: string;
   derivationPath: string;
 }
 
@@ -33,7 +32,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.etherscan.io",
     },
     color: 0x627eea,
-    emoji: "⟠",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   polygon: {
@@ -53,7 +51,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://amoy.polygonscan.com",
     },
     color: 0x8247e5,
-    emoji: "🟣",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   arbitrum: {
@@ -73,7 +70,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.arbiscan.io",
     },
     color: 0x28a0f0,
-    emoji: "🔵",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   optimism: {
@@ -93,7 +89,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia-optimism.etherscan.io",
     },
     color: 0xff0420,
-    emoji: "🔴",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   base: {
@@ -113,7 +108,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.basescan.org",
     },
     color: 0x0052ff,
-    emoji: "🔷",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   zksync: {
@@ -133,7 +127,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://sepolia.explorer.zksync.io",
     },
     color: 0x8c8dfc,
-    emoji: "💠",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   avalanche: {
@@ -153,7 +146,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://testnet.snowtrace.io",
     },
     color: 0xe84142,
-    emoji: "🔺",
     derivationPath: "m/44'/60'/0'/0/0",
   },
   solana: {
@@ -173,7 +165,6 @@ export const CHAINS: Record<string, ChainConfig> = {
       explorer: "https://solscan.io?cluster=devnet",
     },
     color: 0x9945ff,
-    emoji: "◎",
     derivationPath: "m/44'/501'/0'/0'",
   },
 };
@@ -191,16 +182,25 @@ export function getNetworkConfig(chainId: string, isTestnet: boolean) {
   return isTestnet ? chain.testnet : chain.mainnet;
 }
 
+/**
+ * Solana explorers keep the cluster in a query string, so the path has to be
+ * inserted before it (`https://solscan.io?cluster=devnet` -> `/tx/<hash>?cluster=devnet`).
+ */
+function withExplorerPath(explorer: string, path: string): string {
+  const queryIndex = explorer.indexOf("?");
+  if (queryIndex === -1) return `${explorer}${path}`;
+  const base = explorer.slice(0, queryIndex);
+  const query = explorer.slice(queryIndex);
+  return `${base}${path}${query}`;
+}
+
 export function getExplorerTxUrl(
   chainId: string,
   txHash: string,
   isTestnet: boolean,
 ): string {
   const net = getNetworkConfig(chainId, isTestnet);
-  if (chainId === "solana") {
-    return `${net.explorer}/tx/${txHash}`;
-  }
-  return `${net.explorer}/tx/${txHash}`;
+  return withExplorerPath(net.explorer, `/tx/${txHash}`);
 }
 
 export function getExplorerAddressUrl(
@@ -210,7 +210,7 @@ export function getExplorerAddressUrl(
 ): string {
   const net = getNetworkConfig(chainId, isTestnet);
   if (chainId === "solana") {
-    return `${net.explorer}/account/${address}`;
+    return withExplorerPath(net.explorer, `/account/${address}`);
   }
-  return `${net.explorer}/address/${address}`;
+  return withExplorerPath(net.explorer, `/address/${address}`);
 }

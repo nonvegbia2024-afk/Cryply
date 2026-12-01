@@ -1,9 +1,9 @@
 ---
 title: API Reference
-description: Hodlr REST API endpoints
+description: Cryply REST API endpoints
 ---
 
-Hodlr runs a lightweight Fastify HTTP server alongside the Discord bot, primarily for health checks and Alchemy webhooks.
+Cryply runs a lightweight Fastify HTTP server alongside the Discord bot, primarily for health checks and Alchemy webhooks.
 
 ## Base URL
 
